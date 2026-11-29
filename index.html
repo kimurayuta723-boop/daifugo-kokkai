@@ -987,6 +987,46 @@ html,body{overflow-x:clip}
 .fo-rank .ill{width:6vw;height:6vw;color:var(--gold2)}
 .is-ph .fo-rank .ill{width:14vw;height:14vw}
 
+/* 回と回の合間のルール変更 */
+.mid-note{max-width:52em;margin:.2em 0 1.2em;color:var(--sub);line-height:1.8}
+.cfg.mid{grid-template-columns:1fr 1fr}
+.tg .chgmark{margin-left:.7em;font-size:.72em;font-weight:700;color:var(--gold2);letter-spacing:.08em}
+.rules-next{margin:.8em 0 0;color:var(--gold2);font-weight:700;letter-spacing:.04em}
+.ph .cfg.mid{grid-template-columns:1fr}
+.ph .mid-note{font-size:13px}
+.ph .rules-next{font-size:14px;margin:12px 4px 0}
+.sheet .cfg.mid{grid-template-columns:1fr 2fr}
+.sheet .cfg.mid>div:nth-child(2){columns:2;column-gap:2.2vw}
+.sheet .cfg.mid>div:nth-child(2) h3{column-span:all}
+.sheet .cfg.mid .tg{break-inside:avoid}
+
+/* 結果・可決の画面のスマホの操作:主の操作を広く、残りの二つを横に並べる */
+.ph-bar.pair{grid-template-columns:1fr 1fr;gap:8px}
+.ph-bar.pair .btn.main{grid-column:1/-1}
+.ph-bar.pair .btn:not(.main){min-height:42px;font-size:13px;padding:0 8px}
+.ph-bar.pair .btn:only-child{grid-column:1/-1}
+
+/* 得点表の数字は朱にせず、地の色の太字にする(朱は「最終回は二倍」だけに使う) */
+.ptable b{color:var(--gold2)}
+/* 可決後の画面では、否決の法案の本文を省く(テレビの文字が縮まないように) */
+.bill.out .tx,.bill.out .side-tag{display:none}
+/* 説明ページのカードの高さをそろえる */
+.bgrid{align-items:stretch}
+/* 横長の画面(テレビ・パソコン)では、建物の絵を小さくして、ボタンと案内まで一画面に収める */
+@media (min-aspect-ratio:4/3){
+  .home{padding-top:3vh}
+  .home .hall{max-width:min(440px,40vh)}
+  .home .lead{margin:6px 0 20px}
+  .home .note{margin-top:18px}
+}
+@media (min-aspect-ratio:4/3){.home .links{margin-top:14px}.home .note{margin-top:12px}}
+.tg:has(>span:first-child:empty){grid-template-columns:1fr auto}.tg>span:first-child:empty{display:none}
+.is-ph .flash{transition:opacity .2s,transform .3s}
+
+/* 可決後の画面:法律の本文は右の現行法の欄に出るので、カードでは省いて文字を縮めずに済むようにする */
+.bills.done .bill .tx{display:none}
+.mini-table .tot{margin-left:.8em;font-size:.82em;color:var(--sub)}
+
 </style>
 <script>
 /* ===== Firebaseの設定 =====
@@ -995,7 +1035,6 @@ html,body{overflow-x:clip}
 window.FIREBASE_CONFIG = {
   apiKey: "AIzaSyCUzrL7fYIkwI9ZViLuYzEGQnTmeActHL4",
   authDomain: "bakudan-bakuro.firebaseapp.com",
-  // ばくだん暴露と同じデータベースです。Realtime Databaseの画面上部のURLと違う場合は書き換えてください
   databaseURL: "https://bakudan-bakuro-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "bakudan-bakuro",
   storageBucket: "bakudan-bakuro.firebasestorage.app",
@@ -1122,6 +1161,24 @@ const LOCAL_RULES = [
   { key: 'foul', name: '反則上がり', text: 'ジョーカーを含む出し方で上がると、最下位になる' },
   { key: 'passlock', name: 'パスしたら流れるまで', text: '一度パスすると、場が流れるまで出せない' },
 ];
+/* ゲームの途中(回と回の合間)に変えられるルール。カード交換は得点や採決の前提が崩れるので除く */
+const MID_KEYS = RULES.map(r => r.key).filter(k => k !== 'exchange').concat(LOCAL_RULES.map(r => r.key));
+const ruleName = k => (RULES.concat(LOCAL_RULES).find(r => r.key === k) || {}).name || k;
+// 次の回の初めに、予約されたルールの変更を反映する
+function applyRulesNext(G) {
+  const nx = G.cfgNext; G.cfgNext = null;
+  if (!nx) return;
+  const ch = Object.keys(nx).filter(k => G.cfg[k] !== nx[k]);
+  if (!ch.length) return;
+  ch.forEach(k => { G.cfg[k] = nx[k]; });
+  const on = ch.filter(k => nx[k]).map(ruleName), off = ch.filter(k => !nx[k]).map(ruleName);
+  say(G, `ルール変更:${on.length ? on.join('・') + 'を入れ' : ''}${on.length && off.length ? '、' : ''}${off.length ? off.join('・') + 'を外し' : ''}ました。`, 'law');
+  const gone = G.laws.filter(l => !lawRuleOk(G.cfg, l.key));
+  if (gone.length) {
+    G.laws = G.laws.filter(l => lawRuleOk(G.cfg, l.key));
+    say(G, `${gone.map(l => LAWS[l.key].name(l.param)).join('・')}は、前提のルールがなくなったため失効しました。`, 'law');
+  }
+}
 /* 会期:0は回数を決めない */
 const ROUND_OPTS = [3, 4, 5, 6, 8, 10, 0];
 function isLast(G) { return !!G.cfg.rounds && G.round >= G.cfg.rounds; }
@@ -1150,6 +1207,10 @@ function cleanCfg(x) {
 /* 他の設定と組み合わせて意味がなくなる法律 */
 function lawUsable(cfg, k) {
   if (!cfg.laws[k]) return false;
+  return lawRuleOk(cfg, k);
+}
+// 法律が前提にしているルールがそろっているか(途中でルールを外したとき、施行中の法律を失効させる判定にも使う)
+function lawRuleOk(cfg, k) {
   if ((k === 'gekokujo' || k === 'rev3') && !cfg.rev) return false;
   if (k === 'joker' && !cfg.jokers) return false;
   if ((k === 'jono' || k === 'kyuhin' || k === 'seiken') && !cfg.exchange) return false;
@@ -1409,6 +1470,7 @@ function startRound(G, now) {
   G.round++; G._rnd = null;
   // 毎回、議席(出す順番)をくじで入れ替える
   G.players = shuffle(G.players.slice(), () => R(G));
+  applyRulesNext(G);
   G.rev = false; G.field = emptyField(); G.passed = []; G.finished = []; G.ochi = null;
   G.rlog = { revs: [], fouls: [], locals: [], passes: {}, cuts: {}, ochi: null, geko: null, fate: null };
   G.passRun = {};
@@ -1673,6 +1735,14 @@ function actInner(G, pid, a, now) {
     case 'cfg':
       if (G.phase !== 'lobby') return false;
       G.cfg = cleanCfg(a.cfg); return true;
+    case 'rulesNext': {
+      // 回と回の合間に、次の回からのルールを予約する(回の途中で変えると、出した札の扱いが食い違うため)
+      if (!['roundEnd', 'mark', 'vote', 'enacted'].includes(G.phase) || !a.cfg) return false;
+      const nx = {};
+      MID_KEYS.forEach(k => { if (typeof a.cfg[k] === 'boolean' && a.cfg[k] !== G.cfg[k]) nx[k] = a.cfg[k]; });
+      G.cfgNext = Object.keys(nx).length ? nx : null;
+      return true;
+    }
     case 'next':
       if (G.phase === 'roundEnd' && isLast(G)) { G.diag = diagnose(G); G.final = standings(G); G.phase = 'diag'; return true; }
       if (G.phase === 'roundEnd') { if (G.cfg.lawsOn) startLawSelection(G, now); else startRound(G, now); return true; }
@@ -1683,7 +1753,7 @@ function actInner(G, pid, a, now) {
       return false;
     case 'again':
       if (G.phase !== 'diag') return false;
-      Object.assign(G, { phase: 'lobby', round: 0, order: null, laws: [], stats: {}, moments: {}, diag: null, final: null, results: null, history: [], points: {}, lawPts: {}, candHist: [], streak: null, godComment: null, gHist: [], gOnce: [] });
+      Object.assign(G, { phase: 'lobby', round: 0, order: null, laws: [], stats: {}, moments: {}, diag: null, final: null, results: null, history: [], points: {}, lawPts: {}, candHist: [], cfgNext: null, streak: null, godComment: null, gHist: [], gOnce: [] });
       return true;
     case 'exchange': {
       if (G.phase !== 'exchange') return false;
@@ -2628,6 +2698,8 @@ const TYPES16 = {
     strong: '誰にも読まれず、場を混ぜ返せる。', weak: '一貫性がないので、味方になってもらいにくい。', match: 'ARIS', rival: 'DPCG' },
 };
 function zs(arr) { const m = arr.reduce((a, b) => a + b, 0) / arr.length; const sd = Math.sqrt(arr.reduce((a, b) => a + (b - m) * (b - m), 0) / arr.length); return arr.map(x => sd < 1e-9 ? 0 : (x - m) / sd); }
+// 平均の数:整数に近ければ整数で、そうでなければ小数一桁で書く(「3.0番目」を避ける)
+const fmtAvg = x => Math.abs(x - Math.round(x)) < 0.05 ? String(Math.round(x)) : x.toFixed(1);
 function diagnose(G) {
   const ids = G.players.map(p => p.id), N = ids.length;
   const S = ids.map(id => st(G, id));
@@ -2671,7 +2743,7 @@ function diagnose(G) {
       return { r, above: above ? nm(above.k) : null };
     };
     { const po = S.map(x => x.passOpt), b = besides(po, true);
-      add(1 + (b.r === 1 && s.passOpt >= 3 ? 1.5 : 0) + (s.passOpt === 0 ? 0.8 : 0), `出せるのに見送ったのは${s.passOpt}回で、全員の中で${where(po)}です。`); }
+      add(1 + (b.r === 1 && s.passOpt >= 3 ? 1.5 : 0) + (s.passOpt === 0 ? 0.8 : 0), (s.passOpt === 0 ? '出せるのに見送ったことは一度もありません。' : `出せるのに見送ったのは${s.passOpt}回で、全員の中で${where(po)}です。`)); }
     if (s.strongEarly || s.strongLate) add(1.2, s.strongEarly >= s.strongLate ? `2とジョーカーは早めに使う派で、序盤に${s.strongEarly}枚を切りました。` : `2とジョーカーは最後まで温存する派で、残り3枚以下で${s.strongLate}枚を出しました。`);
     if (s.thinkN) {
       const sec = think[i] / 1000, b = besides(think, true);
@@ -2692,7 +2764,7 @@ function diagnose(G) {
         const h = s.handRk.slice(0, k).reduce((a, b) => a + b, 0) / k + 1;
         const f = s.ranks.slice(0, k).reduce((a, t) => a + TITLES[N].indexOf(t), 0) / k + 1;
         const d = h - f;
-        add(1.3 + Math.abs(d) * 0.9, `交換後の手札の強さは平均で全員中${h.toFixed(1)}番目、順位は平均${f.toFixed(1)}位。${d >= 0.8 ? '配られた札以上の結果を出しています。' : d <= -0.8 ? '札の強さを結果に生かしきれませんでした。' : 'ほぼ札の強さどおりの結果です。'}`);
+        add(1.3 + Math.abs(d) * 0.9, `交換後の手札の強さは平均すると全員中${fmtAvg(h)}番目、順位は平均${fmtAvg(f)}位。${d >= 0.8 ? '配られた札以上の結果を出しています。' : d <= -0.8 ? '札の強さを結果に生かしきれませんでした。' : 'ほぼ札の強さどおりの結果です。'}`);
       } }
     // 全員の手札から見た評価2:誰にも返されない札を持っていた場面で、取りに行ったか
     if (s.chance >= 2) {
@@ -2793,7 +2865,7 @@ function pubView(G, now) {
       votes: G.vote.result ? G.vote.votes : null,
     } : null,
     results: G.results, order: G.order, titles: TITLES[n] || [],
-    diag: G.diag, final: G.final || null, points: G.points || {}, comment: G.comment || null, godComment: G.godComment || null, brief: G.brief || 0, streak: G.streak || null, clears: G.clears, leader: (G.players.filter(p => !p.cpu).sort((a, b) => (a.seq || 0) - (b.seq || 0))[0] || {}).id || null,   // 議席を入れ替えても、主催は最初に入った人のまま
+    diag: G.diag, final: G.final || null, points: G.points || {}, comment: G.comment || null, godComment: G.godComment || null, cfgNext: G.cfgNext || null, brief: G.brief || 0, streak: G.streak || null, clears: G.clears, leader: (G.players.filter(p => !p.cpu).sort((a, b) => (a.seq || 0) - (b.seq || 0))[0] || {}).id || null,   // 議席を入れ替えても、主催は最初に入った人のまま
     lawInfo: Object.fromEntries(LAW_KEYS.map(k => [k, { name: LAWS[k].name(), text: LAWS[k].text(), side: LAWS[k].side || 0, mid: !!LAWS[k].mid }])),
     kaisan: kaisanHolder(G),   // 解散の権利を持つ人(解散総選挙法があるときだけ)
   };
@@ -3929,8 +4001,8 @@ function controls(pub, compact) {
       return (st < last ? b('brief-next', '次へ', true) : b('begin', '開会する', true)) + b('brief-back', '戻る', false, st === 0) + (st < last ? b('begin', '説明を飛ばして開会') : '');
     }
     case 'vote': return b('close-vote', '採決を締め切る', true, !pub.vote.voted.length);
-    case 'roundEnd': return pub.last ? b('finish', '閉会する(首班指名と診断へ)', true) : b('next', pub.cfg.lawsOn ? '法案の審議へ' : '次の本会議へ', true) + b('finish', '今夜はここまで(閉会して診断へ)');
-    case 'enacted': return pub.round === 0 ? b('next', '第1回本会議を開く', true) : b('next', '次の本会議へ', true) + b('finish', '今夜はここまで(閉会して診断へ)');
+    case 'roundEnd': return pub.last ? b('finish', '閉会する(首班指名と診断へ)', true) : b('next', pub.cfg.lawsOn ? '法案の審議へ' : '次の本会議へ', true) + b('rules-open', 'ルールを変える') + b('finish', '今夜はここまで(閉会して診断へ)');
+    case 'enacted': return pub.round === 0 ? b('next', '第1回本会議を開く', true) : b('next', '次の本会議へ', true) + b('rules-open', 'ルールを変える') + b('finish', '今夜はここまで(閉会して診断へ)');
     case 'diag': return compact ? b('types-open', '16タイプの一覧') + b('again', '同じ顔ぶれでもう一度') : b('diag-next', S.diagStep === 0 ? '診断の発表へ' : S.diagStep <= n ? (S.diagStep < n ? '次の人' : '全員の結果') : '最初から', true) + b('types-open', '16タイプの一覧') + b('again', '同じ顔ぶれでもう一度');
   }
   return '';
@@ -3942,7 +4014,7 @@ function briefPages(pub) {
   P.push({ t: '本日の議事次第', roomy: true, h: `<div class="bgrid" style="--n:4">
     ${item(I.medal(`<rect class="w" x="14" y="10" width="22" height="32" rx="3"/><rect class="w" x="28" y="20" width="22" height="32" rx="3"/><path class="s" d="M39 30l3.5 4.5L39 39l-3.5-4.5z" style="color:#ad2a20"/>`), '一 大富豪を遊ぶ', 'いつもの大富豪です。早く上がった順に、大富豪・富豪…と階級が決まります。議席(出す順番)は毎回くじで入れ替わります。')}
     ${c.lawsOn ? item(I.law('strong'), '二 法律を作る', '各回の前に、全員の投票で法律を一つずつ作ります。') : item(I.gavel(), '二 法律はなし', '今夜は法律を作りません。ルールどおりの大富豪で競います。')}
-    ${item(I.rank('大富豪'), '三 得点を競う', `階級に応じて得点が入ります。${pub.cfg.rounds ? `<span class="nw">全${pub.cfg.rounds}回</span>を終えて、` : '閉会の時点で、'}合計点の1位が今夜の総理大臣です。`)}
+    ${item(I.medal('<path class="g" d="M15 44V24l9 8 8-14 8 14 9-8v20z"/><path d="M15 48h34"/>'), '三 得点を競う', `階級に応じて得点が入ります。${pub.cfg.rounds ? `<span class="nw">全${pub.cfg.rounds}回</span>を終えて、` : '閉会の時点で、'}合計点の1位が今夜の総理大臣です。`)}
     ${item(I.type('APCG'), '四 本性を診断', '札の出し方や投票先から、閉会後に一人ずつの本性を16タイプで診断します。')}</div>` });
   const strength = `<div class="strength">${['C3', 'H7', 'S11', 'D14', 'C15', 'X1'].map((id, i) => (i ? '<span class="arrow">‹</span>' : '') + cardHtml(id)).join('')}</div>`;
   const basics = [
@@ -4004,6 +4076,22 @@ function cfgHtml(pub) {
   const locals = E.LOCAL_RULES.map(r => tg('rule:' + r.key, c[r.key], r.name, r.text)).join('');
   return `<div class="cfg"><div><h3>基本ルール</h3>${rules}${session}</div><div><h3>ローカルルール</h3>${locals}</div><div class="lawcol"><h3>法律</h3>${laws}</div></div>`;
 }
+/* 回と回の合間のルール変更:変えられるのは基本ルール(カード交換を除く)とローカルルール。次の回から効く */
+const RULES_PHASES = ['roundEnd', 'mark', 'vote', 'enacted'];
+function midRulesHtml(pub) {
+  const c = pub.cfg, nx = pub.cfgNext || {};
+  const val = k => k in nx ? nx[k] : c[k];
+  const tg = r => { const on = val(r.key), chg = r.key in nx; return `<button class="tg ${on ? 'on' : 'off'} ${chg ? 'chg' : ''}" data-mcfg="${r.key}"><span></span><span><span class="nm">${r.name}${chg ? `<small class="chgmark">次の回から${on ? '入' : '切'}</small>` : ''}</span><span class="tx">${r.text}</span></span><span class="sw"></span></button>`; };
+  const basic = E.RULES.filter(r => r.key !== 'exchange').map(tg).join('');
+  const locals = E.LOCAL_RULES.map(tg).join('');
+  return `<p class="mid-note">変えたルールは、次の回の初めから効きます。カード交換・ジョーカーの枚数・会期・法律の仕組みは、途中では変えられません。前提のルールを外すと、それに頼る法律(革命を外したときの三枚革命法など)は失効します。</p><div class="cfg mid"><div><h3>基本ルール</h3>${basic}</div><div><h3>ローカルルール</h3>${locals}</div></div>`;
+}
+function rulesNextText(pub) {
+  const nx = pub.cfgNext; if (!nx) return '';
+  const nm = k => (E.RULES.concat(E.LOCAL_RULES).find(r => r.key === k) || {}).name || k;
+  const on = Object.keys(nx).filter(k => nx[k]).map(nm), off = Object.keys(nx).filter(k => !nx[k]).map(nm);
+  return `次の回から:${on.length ? on.join('・') + 'を入れる' : ''}${on.length && off.length ? '、' : ''}${off.length ? off.join('・') + 'を外す' : ''}`;
+}
 function cfgSummary(c) {
   const off = E.RULES.filter(r => !c[r.key]).map(r => r.name);
   const loc = E.LOCAL_RULES.filter(r => c[r.key]).map(r => r.name);
@@ -4064,7 +4152,10 @@ function commentHtml(pub) {
 }
 
 function sheet(pub, inner, noSide) {
-  return `<div class="sheet ${noSide ? 'full' : ''}"><main class="sheet-main">${inner}<div class="actions">${controls(pub)}</div></main>${noSide ? '' : tvSide(pub)}</div>`;
+  if (S.showRules && RULES_PHASES.includes(pub.phase)) return `<div class="sheet full"><main class="sheet-main"><div class="eyebrow">回と回の合間の取り決め</div><div class="big" style="font-size:2em;margin-bottom:.2em">ルールを変える</div>${midRulesHtml(pub)}
+    <div class="actions"><button class="btn main" data-act="rules-close">決めた</button>${pub.cfgNext ? '<button class="btn" data-act="rules-undo">変更を取り消す</button>' : ''}</div></main></div>`;
+  const pend = RULES_PHASES.includes(pub.phase) && pub.cfgNext ? `<p class="rules-next">${esc(rulesNextText(pub))}</p>` : '';
+  return `<div class="sheet ${noSide ? 'full' : ''}"><main class="sheet-main">${inner}${pend}<div class="actions">${controls(pub)}</div></main>${noSide ? '' : tvSide(pub)}</div>`;
 }
 function vTvLobby(pub) {
   if (S.showCfg) return `<div class="sheet full"><main class="sheet-main"><div class="eyebrow">開会前の取り決め</div><div class="big" style="font-size:2em;margin-bottom:.2em">ルールと法律の設定</div>${cfgHtml(pub)}
@@ -4144,7 +4235,7 @@ function vTvEnacted(pub) {
   })).join('');
   const law = pub.laws.find(l => l.key === v.result);
   return `<div class="eyebrow">投票の結果 ― 第${law ? E.KANJI[law.no - 1] : ''}条として定めます</div><div class="big">${esc(pub.lawInfo[v.result].name)}</div>
-    <div class="bills" style="--n:${v.options.length}">${cards}</div>
+    <div class="bills done" style="--n:${v.options.length}">${cards}</div>
     <p class="sub" style="margin-top:1.4em">${v.marked ? (v.result === v.marked ? '大富豪の重要法案が通りました。' : `大富豪の重要法案「${esc(pub.lawInfo[v.marked].name)}」は否決されました。`) : ''}${v.tie ? (v.tieBy ? `同数のため、大貧民の${esc(pname(pub, v.tieBy))}さんの票で決まりました。` : '同数のため、くじで決まりました。') : ''}${v.expired ? `法律は${E.KANJI[pub.cfg.maxLaws - 1]}つまでのため、「${esc(v.expired)}」は失効しました。` : ''}${v.quip ? `<br><b class="quip">${esc(v.quip)}</b>` : ''}${['strong', 'ban', 'fav'].includes(v.result) ? '数字やマークは、次の回のカード交換のあとに大富豪が決めます。' : ''}</p>${exchangePlan(pub)}`;
 }
 function vTvDiag(pub) {
@@ -4234,11 +4325,15 @@ function vPhone(pub, priv) {
   const isLeader = pub.leader === S.pid;
   const ctl = isLeader ? controls(pub, true) : '';
   const prompt = priv && priv.prompt;
+  // 主催が「ルールを変える」を開いているとき
+  if (isLeader && S.showRules && RULES_PHASES.includes(pub.phase)) {
+    return `<div class="ph ph-rules">${top}<div class="ph-body"><div class="panel"><h2>ルールを変える</h2>${midRulesHtml(pub)}</div></div><div class="ph-bar ${pub.cfgNext ? '' : 'one'}">${pub.cfgNext ? '<button class="btn" data-act="rules-undo">取り消す</button>' : ''}<button class="btn main" data-act="rules-close">決めた</button></div></div>`;
+  }
   switch (pub.phase) {
     case 'lobby': {
       const joinUrl = baseUrl() + '?room=' + pub.code + (LOCAL ? '&local=1' : '');
       body = `<div class="panel">${S.isHost ? `<div class="qrbox phq">${QR.svg(joinUrl, '#1f1a15', '#f4ecda')}</div>` : heroFan()}<h2>議場 ${esc(pub.code)}</h2><p>${S.isHost ? 'QRコードを読み取るか、「議場に入る」でこの4文字を入れて参加します。' : 'みんながそろうまで待ちます。'}</p>
-        <table class="mini-table">${pub.players.map(p => `<tr><td>${esc(p.name)}</td><td>${p.cpu ? 'CPU' : p.id === S.pid ? 'あなた' : ''}</td></tr>`).join('')}</table></div>`;
+        <table class="mini-table">${pub.players.map(p => `<tr><td>${esc(p.name)}</td><td>${p.cpu ? (p.persona ? esc(p.persona.label) : '') : p.id === S.pid ? 'あなた' : ''}</td></tr>`).join('')}</table></div>`;
       if (isLeader && S.showCfg) { body = `<div class="panel"><h2>ルールと法律の設定</h2>${cfgHtml(pub)}</div>`; bar = '<div class="ph-bar one"><button class="btn main" data-act="cfg-close">決めた</button></div>'; break; }
       body += `<p class="ph-note" style="margin-top:12px">${esc(cfgSummary(pub.cfg))}</p>`;
       if (isLeader) bar = `<div class="ph-bar lobbybar">${ctl}<button class="btn" data-act="cfg-open">ルールと法律の設定</button></div>`;
@@ -4253,10 +4348,10 @@ function vPhone(pub, priv) {
     case 'roundEnd': case 'enacted': {
       const mine = pub.results ? pub.results.find(r => r.id === S.pid) : null;
       body = pub.phase === 'roundEnd'
-        ? `<div class="panel"><h2>${pub.last ? '最終回' : `第${pub.round}回`} 本会議の結果</h2>${mine ? `<p>あなたは${mine.title}。+${mine.pts}点${mine.x2 ? `(${mine.x2 === 'law' ? '倍点法' : '最終回'}で二倍)` : ''}${(mine.adj || []).map(a => `(${esc(a.name)}で+${a.d})`).join('')}、合計${mine.total}点です。</p>` : ''}<table class="mini-table">${pub.results.map((r, i) => `<tr><td>${i + 1}. ${esc(pname(pub, r.id))}</td><td>${rankTag(r.title)}　${r.total}点</td></tr>`).join('')}</table>${commentHtml(pub)}${pub.cfg.lawsOn ? '' : exchangePlan(pub)}</div>`
+        ? `<div class="panel"><h2>${pub.last ? '最終回' : `第${pub.round}回`} 本会議の結果</h2>${mine ? `<p>あなたは${mine.title}。+${mine.pts}点${mine.x2 ? `(${mine.x2 === 'law' ? '倍点法' : '最終回'}で二倍)` : ''}${(mine.adj || []).map(a => `(${esc(a.name)}で+${a.d})`).join('')}、合計${mine.total}点です。</p>` : ''}<table class="mini-table">${pub.results.map((r, i) => `<tr><td>${i + 1}. ${esc(pname(pub, r.id))}</td><td>${rankTag(r.title)}　+${r.pts}点<small class="tot">計${r.total}点</small></td></tr>`).join('')}</table>${commentHtml(pub)}${pub.cfg.lawsOn ? '' : exchangePlan(pub)}</div>`
         : phEnacted(pub);
       if (pub.cfg.lawsOn) body += `<div class="lawlist"><div class="doc">${lawsHtml(pub)}</div></div>`;
-      if (isLeader) bar = `<div class="ph-bar col">${ctl}</div>`;
+      if (isLeader) bar = `<div class="ph-bar pair">${ctl.replace('今夜はここまで(閉会して診断へ)', '今夜はここまで')}</div>`;
       break;
     }
     case 'mark': {
@@ -4275,7 +4370,7 @@ function vPhone(pub, priv) {
         <p>${!pub.order ? '最初の採決です。まだ階級がないので、全員1票です。' : top0 ? `あなたは大富豪なので2票です。${pub.vote.marked ? '重要法案に入れると3票になります。' : ''}` : pub.order && pub.order[pub.order.length - 1] === S.pid ? '1票です。同数のときは、あなたの票で決まります。' : '1票です。'}開票までなら入れ直せます。全員が入れるか、主催者が締め切ると開票です。</p>
         <div class="opts">${pub.vote.options.map(k => optHtml(pub, k, (S.choice || mine) === k, false, k === pub.vote.marked)).join('')}</div>
         <p class="ph-note" style="margin-top:12px">${mine ? `「${esc(pub.lawInfo[mine].name)}」に投票しました。` : ''}</p></div>`;
-      bar = `<div class="ph-bar ${isLeader ? '' : 'one'}">${isLeader ? controls(pub, true).replace('btn main', 'btn') : ''}<button class="btn main" data-act="vote" ${S.choice ? '' : 'disabled'}>${(() => { const w = !pub.order ? 1 : top0 ? (S.choice && S.choice === pub.vote.marked ? 3 : 2) : 1; return `この法案に投票する(${w}票)`; })()}</button></div>`;
+      bar = `<div class="ph-bar ${isLeader ? '' : 'one'}">${isLeader ? controls(pub, true).replace('btn main', 'btn') : ''}<button class="btn main" data-act="vote" ${S.choice ? '' : 'disabled'}>${(() => { const w = !pub.order ? 1 : top0 ? (S.choice && S.choice === pub.vote.marked ? 3 : 2) : 1; return isLeader ? `投票する(${w}票)` : `この法案に投票する(${w}票)`; })()}</button></div>`;
       break;
     }
     case 'diag': {
@@ -4296,6 +4391,7 @@ function vPhone(pub, priv) {
     }
     default: { const r = phPlay(pub, priv, m); body = r.body; bar = r.bar; dock = r.dock || ''; }
   }
+  if (RULES_PHASES.includes(pub.phase) && pub.cfgNext) body += `<p class="rules-next">${esc(rulesNextText(pub))}</p>`;
   return `<div class="ph ph-${pub.phase}">${top}<div class="ph-body">${body}</div>${dock ? `<div class="ph-dock">${dock}${bar}</div>` : bar}</div>`;
 }
 function optHtml(pub, k, on, ro, marked) {
@@ -4847,6 +4943,13 @@ document.addEventListener('click', async ev => {
   if (ty) { S.openType = S.openType === ty.dataset.type ? null : ty.dataset.type; render(); return; }
   const ch = ev.target.closest('[data-choice]');
   if (ch) { S.choice = ch.dataset.choice; render(); return; }
+  const mc = ev.target.closest('[data-mcfg]');
+  if (mc && S.pub) {
+    const k = mc.dataset.mcfg, nx = Object.assign({}, S.pub.cfgNext || {});
+    const cur = k in nx ? nx[k] : S.pub.cfg[k];
+    const want = Object.assign({}, S.pub.cfg, nx, { [k]: !cur });
+    SFX.play('select'); send({ t: 'rulesNext', cfg: want }); return;
+  }
   const cf = ev.target.closest('[data-cfg]');
   if (cf && S.pub) {
     const c = JSON.parse(JSON.stringify(S.pub.cfg));
@@ -4899,6 +5002,9 @@ document.addEventListener('click', async ev => {
     case 'bgm': SFX.setBgm(!SFX.bgmOn()); render(); soundButton(); break;
     case 'fullscreen': toggleFullscreen(); break;
     case 'cfg-open': S.showCfg = true; render(); break;
+    case 'rules-open': S.showRules = true; render(); break;
+    case 'rules-close': S.showRules = false; render(); break;
+    case 'rules-undo': send({ t: 'rulesNext', cfg: S.pub.cfg }); break;
     case 'diag-img': saveDiagImage(); break;
     case 'types-open': S.showTypes = true; S.openType = null; lastHtml = ''; render(); window.scrollTo(0, 0); break;
     case 'types-close': S.showTypes = false; lastHtml = ''; render(); break;
