@@ -3211,7 +3211,7 @@ async function playFile(name, t) {
     const s = ctx.createBufferSource(); s.buffer = buf; s.connect(out(0.15, 1)); s.start(t);
   } catch (e) { if (S[name]) S[name](t); }
 }
-function unlock() { if (!muted && init() && ctx.state === 'suspended') ctx.resume(); if (BG.want) bgmResume(); }
+function unlock() { if (!muted && init() && ctx.state === 'suspended') ctx.resume(); if (bctx && bctx.state === 'suspended') bctx.resume(); if (BG.want) bgmResume(); }
 function setMuted(m) { muted = m; try { localStorage.setItem('dfg-mute', m ? '1' : '0'); } catch (e) { /* 保存できない環境 */ } if (!m) unlock(); bgmApply(); }
 
 /* ---------- BGM ----------
@@ -3230,14 +3230,28 @@ const XF = 3.0, XF_AT = 6.5;
 const BG = { eg: [], xf: false, want: false, on: true, list: [], base: '', bases: [''], bi: 0, i: 0, els: [], cur: 0, gain: null, fails: 0, timer: null, started: false };
 try { BG.on = localStorage.getItem('dfg-bgm') !== '0'; } catch (e) { /* 保存できない環境 */ }
 function bgmLevel() { return BG.on && !muted ? BGM_LEVEL : 0; }
+/* BGMは効果音とは別の音声の流れ(AudioContext)で鳴らす。
+   ・曲と同じ 44.1kHz で動かす:テレビ(HDMI)は 48kHz のことが多く、効果音と同じ流れだと曲ごとに変換し直しが起き、
+     曲の入れ替わりで「ポン」と鳴る原因になる。BGMの流れを曲にそろえれば、変換は出口で一度だけになる
+   ・余裕のある長さで先読みさせる(latencyHint: 'playback'):曲の読み込みや再生開始で処理が重くなっても途切れにくい */
+let bctx = null;
+function bgmCtx() {
+  if (bctx) return bctx;
+  const AC = root.AudioContext || root.webkitAudioContext;
+  if (!AC) return null;
+  try { bctx = new AC({ sampleRate: 44100, latencyHint: 'playback' }); }
+  catch (e) { try { bctx = new AC({ latencyHint: 'playback' }); } catch (e2) { bctx = new AC(); } }
+  return bctx;
+}
 function bgmEls() {
   if (BG.els.length) return true;
-  if (!init()) return false;
-  BG.gain = ctx.createGain(); BG.gain.gain.value = 0; BG.gain.connect(ctx.destination);
+  if (!init() || !bgmCtx()) return false;
+  const bc = bctx;
+  BG.gain = bc.createGain(); BG.gain.gain.value = 0; BG.gain.connect(bc.destination);
   for (let k = 0; k < 2; k++) {
     const a = new Audio(); a.preload = 'auto'; a.crossOrigin = 'anonymous';
-    const eg = ctx.createGain(); eg.gain.value = 1; eg.connect(BG.gain);
-    try { ctx.createMediaElementSource(a).connect(eg); } catch (e) { return false; }
+    const eg = bc.createGain(); eg.gain.value = 0; eg.connect(BG.gain);
+    try { bc.createMediaElementSource(a).connect(eg); } catch (e) { return false; }
     BG.eg.push(eg);
     a.addEventListener('timeupdate', () => { if (BG.els[BG.cur] === a && !BG.xf && a.duration > XF_AT * 2 && a.currentTime >= a.duration - XF_AT) bgmCross(); });
     a.addEventListener('ended', () => { if (BG.els[BG.cur] === a) bgmNext(); });
@@ -3259,7 +3273,7 @@ function bgmSrc(i) { return BG.base + BG.list[i % BG.list.length]; }
 function sameFile(a, i) { try { return new URL(a.src).href === new URL(bgmSrc(i), location.href).href; } catch (e) { return false; } }
 // from を省くと今の値から動かす
 function egSet(k, v, sec, from) {
-  const g = BG.eg[k] && BG.eg[k].gain; if (!g) return; const t = ctx.currentTime;
+  const g = BG.eg[k] && BG.eg[k].gain; if (!g) return; const t = bctx.currentTime;
   g.cancelScheduledValues(t); g.setValueAtTime(sec ? (from != null ? from : g.value) : v, t); if (sec) g.linearRampToValueAtTime(v, t + sec);
 }
 // 曲を重ねて入れ替えるときの音量の曲線。直線で重ねると、真ん中で全体の音量が下がり(約-3dB)、
@@ -3268,7 +3282,7 @@ function egCurve(k, up, sec) {
   const g = BG.eg[k] && BG.eg[k].gain; if (!g) return;
   const n = 64, c = new Float32Array(n);
   for (let i = 0; i < n; i++) { const x = i / (n - 1) * Math.PI / 2; c[i] = up ? Math.sin(x) : Math.cos(x); }
-  const t = ctx.currentTime;
+  const t = bctx.currentTime;
   g.cancelScheduledValues(t);
   try { g.setValueCurveAtTime(c, t, sec); } catch (e) { g.setValueAtTime(up ? 0 : 1, t); g.linearRampToValueAtTime(up ? 1 : 0, t + sec); }
 }
@@ -3323,7 +3337,7 @@ function bgmWatch() {
   if (BG.watch) return;
   BG.watch = setInterval(() => {
     if (!BG.want || !BG.on || muted || !BG.els.length || BG.xf) { BG.stuck = 0; return; }
-    if (ctx.state === 'suspended') { ctx.resume(); return; }   // 画面を一度押すまでは動かせない
+    if (bctx.state === 'suspended') { bctx.resume(); return; }   // 画面を一度押すまでは動かせない
     const a = BG.els[BG.cur];
     if (a.ended) { BG.stuck = 0; bgmNext(); return; }
     if (a.error) { BG.stuck = 0; if (BG.good) BG.base = BG.good; if (++BG.fails < BG.list.length * 2) bgmNext(); return; }   // 全部読めないときは、むだに試し続けない
@@ -3349,7 +3363,7 @@ function bgmStart(list, bases) {
 }
 function bgmResume() {
   if (!BG.want || !BG.els.length || !BG.on || muted) { bgmApply(); return; }
-  if (ctx.state === 'suspended') ctx.resume();
+  if (bctx && bctx.state === 'suspended') bctx.resume();
   const a = BG.els[BG.cur];
   if (a.paused) bgmPlayCurrent();
   bgmApply();
@@ -3362,7 +3376,7 @@ function bgmStop() {
 }
 function fadeTo(v, sec) {
   if (!BG.gain) return;
-  const g = BG.gain.gain, t = ctx.currentTime;
+  const g = BG.gain.gain, t = bctx.currentTime;
   g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(v, t + sec);
 }
 function bgmApply() {
