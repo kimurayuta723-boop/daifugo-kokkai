@@ -1361,7 +1361,8 @@ function say(G, text, kind, extra) {
   G.log.push(text); if (G.log.length > 8) G.log.shift();
   if (kind) G.hold = Math.max(G.hold || 0, HOLD[kind] || (kind.startsWith('r-') ? 3200 : 1500));
   if (kind) {
-    G.flash = Object.assign({ text, kind, t: Date.now(), n: (G.flash ? G.flash.n : 0) + 1 }, extra || {});
+    // 残りがCPUだけのときの知らせは「早送り」の印を付け、画面では大きな演出を省いて帯だけで流す
+    G.flash = Object.assign({ text, kind, t: Date.now(), n: (G.flash ? G.flash.n : 0) + 1 }, G.fastNow ? { quick: true } : {}, extra || {});
     G.flashes = (G.flashes || []).concat([G.flash]).slice(-8);
   }
 }
@@ -1591,6 +1592,7 @@ function act(G, pid, a, now) {
     const s = st(G, pid); s.think += Math.min(60000, now - G.turnAt); s.thinkN++;
   }
   const fn = G.flash ? G.flash.n : 0;
+  G.fastNow = cpuOnly(G);   // 残りがCPUだけなら早送り
   // 全員の手札を使った評価の下ごしらえ(出す・パスの前の状況を覚えておく)
   let gv = null;
   if ((a.t === 'play' || a.t === 'pass') && G.phase === 'play' && G.turn === pid) {
@@ -1615,6 +1617,13 @@ function act(G, pid, a, now) {
     const wait = (G.flashes || []).filter(f => f.n > fn).reduce((a, f) => a + waitOf(f.kind || ''), 0);
     G.cpuAt = Math.max(G.cpuAt || 0, now + wait);
   }
+  // 残りがCPUだけなら早送り:演出の待ちを省き、0.45秒ごとに次の手を打つ(知らせは帯だけで流す)
+  if (ok && G.fastNow) {
+    const nq = (G.flashes || []).filter(f => f.n > fn).length;
+    G.cpuAt = now + 450 + nq * 600;
+    if (!rl(G).fastNoted && cpuOnly(G)) { rl(G).fastNoted = true; say(G, '残りはCPUだけです。早送りで進めます。'); }
+  }
+  G.fastNow = false;
   if (G.phase === 'play' && G.turn !== before) G.turnAt = now;
   return ok;
 }
@@ -2438,6 +2447,8 @@ function waitingFor(G) {
   return [];
 }
 function isCpu(G, pid) { const p = G.players.find(x => x.id === pid); return !!(p && p.cpu); }
+// 対局中で、まだ上がっていないのがCPUだけ(人は全員上がった)か
+function cpuOnly(G) { if (G.phase !== 'play') return false; const a = active(G); return a.length > 1 && a.every(id => isCpu(G, id)); }
 function tick(G, now, auto) {
   now = now ?? Date.now();
   // 廃止の選択が3分を過ぎたら、いちばん古い法律を自動で廃止する(人がいなくても進むように)
@@ -2447,7 +2458,7 @@ function tick(G, now, auto) {
   if (!w.length) return false;
   const pid = w[0];
   // 個性ごとの考える時間:自分の番が来るたびに、上乗せする時間をくじで決めて待つ
-  if (G.phase === 'play' && isCpu(G, pid) && !G.noThink) {
+  if (G.phase === 'play' && isCpu(G, pid) && !G.noThink && !cpuOnly(G)) {
     const key = `${pid}:${G.round}:${G.clears}:${G.field.plays}:${G.hands[pid].length}`;
     if (G.thinkKey !== key) { const [lo, hi] = persona(G, pid).think; G.thinkKey = key; G.thinkUntil = now + lo + R(G) * (hi - lo); }
     if (now < G.thinkUntil) return false;
@@ -3253,7 +3264,17 @@ function bgmEls() {
     const eg = bc.createGain(); eg.gain.value = 0; eg.connect(BG.gain);
     try { bc.createMediaElementSource(a).connect(eg); } catch (e) { return false; }
     BG.eg.push(eg);
-    a.addEventListener('timeupdate', () => { if (BG.els[BG.cur] === a && !BG.xf && a.duration > XF_AT * 2 && a.currentTime >= a.duration - XF_AT) bgmCross(); });
+    a.addEventListener('timeupdate', () => {
+      if (BG.els[BG.cur] !== a) return;
+      if (BG.single) {
+        // 1本のファイルのとき:流れている位置を5秒ごとに覚えておき、次の晩はその次の曲の頭から流す
+        if (a.currentTime - (BG.savedT || 0) > 5 || a.currentTime < (BG.savedT || 0)) { BG.savedT = a.currentTime; try { localStorage.setItem('dfg-bgm-t', String(Math.floor(a.currentTime))); } catch (e) { /* 保存できない環境 */ } }
+        // 先頭に戻るときのために、終わりの1分前から、もう一方で先頭を読み込んでおく(最初から2本同時に読み込まないように)
+        const b = BG.els[1 - BG.cur];
+        if (a.duration && a.currentTime >= a.duration - 60 && !BG.xf && (!b.src || !sameFile(b, 0) || b.currentTime > 1)) { b.src = bgmSrc(0); b.load(); }   // 前の周で最後まで流れた側は、頭に巻き戻して読み直す
+      }
+      if (!BG.xf && a.duration > XF_AT * 2 && a.currentTime >= a.duration - XF_AT) bgmCross();
+    });
     a.addEventListener('ended', () => { if (BG.els[BG.cur] === a) bgmNext(); });
     a.addEventListener('error', () => {
       if (BG.els[BG.cur] !== a) return;
@@ -3294,7 +3315,13 @@ function bgmPlayCurrent(noPreload) {
   // 先読みの途中で読み込みに失敗していた曲は、読み込み直してから流す(失敗したままだと無音で止まる)
   if (!a.src || !sameFile(a, BG.i) || a.error) a.src = bgmSrc(BG.i);
   const p = a.play(); if (p && p.catch) p.catch(() => { /* 画面を一度押すまで再生できない */ });
-  if (noPreload) return;
+  // 前の晩の続き(1本のファイルのとき):覚えておいた位置の次の曲の頭から流す
+  if (BG.resumeAt != null) {
+    const at = BG.resumeAt; BG.resumeAt = null;
+    const seek = () => { try { a.currentTime = at; } catch (e) { /* 位置を動かせない環境では頭から */ } };
+    if (a.readyState >= 1) seek(); else a.addEventListener('loadedmetadata', seek, { once: true });
+  }
+  if (noPreload || BG.single) return;
   // 次の曲を先読みしておく
   const b = BG.els[1 - BG.cur]; b.src = bgmSrc(BG.i + 1); b.load();
 }
@@ -3320,7 +3347,7 @@ function bgmCross() {
     BG.xf = false;
     try { BG.els[old].pause(); } catch (e) { /* 止められなくても続ける */ }
     // 止めた曲の音量は0のままにしておく(ここで1に戻すと、止まりきる前の音が一瞬大きく鳴ることがある)。次に流すときに上げる
-    if (BG.want) { const b = BG.els[old]; b.src = bgmSrc(BG.i + 1); b.load(); }
+    if (BG.want && !BG.single) { const b = BG.els[old]; b.src = bgmSrc(BG.i + 1); b.load(); }
   };
   whenPlaying(a, () => { egCurve(k, true, XF); egCurve(old, false, XF); setTimeout(finish, XF * 1000 + 300); });
 }
@@ -3348,8 +3375,10 @@ function bgmWatch() {
     BG.lastT = a.currentTime;
   }, 3000);
 }
-function bgmStart(list, bases) {
+function bgmStart(list, bases, marks) {
   BG.want = true; BG.list = list;
+  // 曲を1本のファイルにまとめたとき(list が1つ)は、入れ替えをせず流し続け、最後まで来たら先頭へ重ねて戻る
+  BG.single = list.length === 1; BG.marks = marks || [0];
   BG.bases = Array.isArray(bases) ? bases : [bases || ''];
   // 前に鳴った置き場所を先に試す
   let last = null; try { last = localStorage.getItem('dfg-bgm-base'); } catch (e) { /* 保存できない環境 */ }
@@ -3358,7 +3387,15 @@ function bgmStart(list, bases) {
   if (!list.length || !bgmEls()) return;
   bgmWatch();
   // 前回最後に流れた曲の次から、決まった順(1→12→1…)で流す。同じ曲が続けて流れないように
-  if (!BG.started) { BG.started = true; try { const v = localStorage.getItem('dfg-bgm-i'); BG.i = v == null ? 0 : (+v + 1) % list.length; } catch (e) { BG.i = 0; } }
+  if (!BG.started) {
+    BG.started = true;
+    if (BG.single) {
+      // 前回の位置の次の曲の頭から(最後の曲だった/覚えていないときは先頭から)
+      let t = null; try { t = localStorage.getItem('dfg-bgm-t'); } catch (e) { /* 保存できない環境 */ }
+      const next = t == null ? null : BG.marks.find(m => m > +t + 1);
+      BG.i = 0; BG.resumeAt = next && next > 0 ? next : null;
+    } else { try { const v = localStorage.getItem('dfg-bgm-i'); BG.i = v == null ? 0 : (+v + 1) % list.length; } catch (e) { BG.i = 0; } }
+  }
   bgmResume();
 }
 function bgmResume() {
@@ -3771,7 +3808,7 @@ function heroFan() {
 /* お知らせ(革命・8切り・法律の発動・上がり) */
 let flashTimer = null;
 // 上がり・都落ち・法律の発動などを知らせる帯(大きな演出のないもの)。演出の列から順に呼ばれる
-function showBanner(f, pub) {
+function showBanner(f, pub, ms) {
   if (!['play', 'exchange', 'param', 'tsure', 'gekokujo', 'repeal', 'give7', 'drop10'].includes(pub.phase) && pub.phase !== 'roundEnd') return;
   let el = document.querySelector('.flash');
   if (!el) { el = document.createElement('div'); el.className = 'flash'; document.body.appendChild(el); }
@@ -3782,8 +3819,8 @@ function showBanner(f, pub) {
   const top = document.querySelector('.ph-top'); if (top) el.style.setProperty('--h', top.offsetHeight + 'px');
   requestAnimationFrame(() => el.classList.add('on'));
   // 帯は次の演出の順番を少しだけ待たせる(続けて届いた帯が読めるように)
-  S.fxUntil = Math.max(S.fxUntil || 0, Date.now() + 1800);
-  clearTimeout(flashTimer); flashTimer = setTimeout(() => el.classList.remove('on'), 2600);
+  S.fxUntil = Math.max(S.fxUntil || 0, Date.now() + (ms || 1800));
+  clearTimeout(flashTimer); flashTimer = setTimeout(() => el.classList.remove('on'), (ms || 1800) + 800);
 }
 
 /* ---------- 入口 ---------- */
@@ -4720,6 +4757,8 @@ function fxCheck(prev, pub) {
   if (S.view !== 'tv' && pub.turn === S.pid && prev.turn !== S.pid) { SFX.play('turn'); if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) { /* 振動できない端末 */ } }
 }
 function flashFx(f, pub, big) {
+  // 残りがCPUだけの早送り中は、大きな演出を省いて帯だけを短く出す
+  if (f.quick) { showBanner(f, pub, 900); if (big) SFX.play(f.kind === 'rev' ? 'whoosh' : 'tick'); return; }
   if (f.kind === 'rev') { fx('rev', `<div class="fx-big">革命</div><div class="fx-flag">${I.flag()}</div>`, 3900); SFX.play(big ? 'revolution' : 'whoosh'); if (navigator.vibrate) try { navigator.vibrate([80, 50, 80, 50, 160]); } catch (e) { /* 振動できない端末 */ } }
   else if (f.kind === 'cut') { fx('cut', '<div class="big">8切り</div>', 2200); SFX.play('whoosh'); }
   else if (f.kind === 'kaisan') {
@@ -4781,13 +4820,15 @@ function toggleFullscreen() {
 }
 ['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => { soundButton(); lastHtml = ''; render(); }));
 /* BGM:流すのはテレビと、スマホだけで遊ぶときの親のスマホだけ。ほかのスマホでは流さない */
-const BGM_FILES = ['01_kanki', '02_eine_kleine', '03_elise', '04_haru', '05_canon', '06_lullaby', '07_mao',
-  '08_gymnopedie', '09_minuet', '10_greensleeves', '11_turkish_march', '12_ieji'].map(n => n + '.mp3');
+// 12曲を3秒ずつ重ねて1本にまとめたファイル(曲の入れ替わりで鳴る雑音を避けるため)。
+// 曲順:歓喜の歌、アイネ・クライネ、エリーゼのために、春、カノン、子守歌、魔王、ジムノペディ、メヌエット、グリーンスリーブス、トルコ行進曲、家路
+const BGM_FILES = ['all.mp3'];
+const BGM_MARKS = [0,98.5,199.6,286.0,381.7,477.3,570.6,660.5,751.5,841.3,940.9,1039.9];   // 各曲が始まる位置(秒)。次の晩は、前回の続きの次の曲の頭から流す
 let bgmPlaying = false;
 function bgmWanted() { return !!S.pub && (S.view === 'tv' || (S.isHost && S.pub.mode === 'phone')); }
 function bgmCheck() {
   const w = bgmWanted();
-  if (w && !bgmPlaying) { bgmPlaying = true; SFX.bgmStart(BGM_FILES, ['bgm/', '']); }
+  if (w && !bgmPlaying) { bgmPlaying = true; SFX.bgmStart(BGM_FILES, ['bgm/', ''], BGM_MARKS); }
   else if (!w && bgmPlaying) { bgmPlaying = false; SFX.bgmStop(); }
 }
 document.addEventListener('pointerdown', () => { SFX.unlock(); keepAwake(); }, { once: true });
