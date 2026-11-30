@@ -1066,6 +1066,22 @@ html,body{overflow-x:clip}
 /* 現行法の欄の絵:地の色(臙脂・墨)の上では線が沈むので、生成りの丸い台紙にのせる */
 .lawbar .lb .ill{width:22px;height:22px;padding:2px;border-radius:50%;background:var(--doc);flex:none}
 
+/* ヤジと拍手:上がった人のスマホの4つのボタン */
+.ph-bar.rx{grid-template-columns:repeat(4,1fr);gap:6px}
+.ph-bar.rx .btn{min-height:46px;padding:0 4px;font-size:14px}
+/* 吹き出しは、画面の組み立てとは別の層に重ねる(押しても下の操作をふさがない) */
+#rx-layer{position:fixed;inset:0;pointer-events:none;z-index:60;overflow:hidden}
+.rx-b{position:fixed;transform:translate(-50%,-100%);padding:.35em .8em .4em;border-radius:.5em;background:var(--doc);color:var(--docink);border-left:.35em solid var(--pc);font-weight:700;font-size:1.25vw;white-space:nowrap;animation:rxIn 2.3s ease both}
+.rx-b .w{display:block;font-size:.72em;font-weight:400;color:var(--docsub);letter-spacing:.04em}
+.is-ph .rx-b{font-size:14px}
+@keyframes rxIn{0%{opacity:0;transform:translate(-50%,-80%)}12%{opacity:1;transform:translate(-50%,-100%)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-125%)}}
+.rx-riot{position:fixed;left:0;right:0;top:38%;text-align:center;animation:rxRiot 2.2s ease both}
+.rx-riot span{display:inline-block;padding:.15em .8em;font-family:var(--serif);font-weight:700;font-size:6vw;letter-spacing:.2em;color:var(--doc);background:rgba(20,10,10,.55);border-top:2px solid var(--gold);border-bottom:2px solid var(--gold)}
+.is-ph .rx-riot span{font-size:11vw}
+@keyframes rxRiot{0%{opacity:0;transform:scale(1.15)}10%{opacity:1;transform:scale(1)}14%{transform:translateX(-6px)}18%{transform:translateX(6px)}22%{transform:translateX(-4px)}26%{transform:translateX(0)}82%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.rx-b,.rx-riot{animation:none}}
+.is-tv .rx-riot{right:29vw}
+
 </style>
 <script>
 /* ===== Firebaseの設定 =====
@@ -1509,7 +1525,7 @@ function removeCpu(G) {
 }
 
 function startRound(G, now) {
-  G.round++; G._rnd = null;
+  G.round++; G._rnd = null; G.reacts = []; G.reactAt = {};
   // 毎回、議席(出す順番)をくじで入れ替える
   G.players = shuffle(G.players.slice(), () => R(G));
   applyRulesNext(G);
@@ -1691,6 +1707,8 @@ function weakPct(hand, ids, ctx) {
 const fieldDesc = top => top ? describe(top) : null;
 function act(G, pid, a, now) {
   now = now ?? Date.now();
+  // ヤジと拍手は進行に関わらないので、CPUの待ち時間や手番の時計には触れずに受け付ける
+  if (a.t === 'react') { const ok = react(G, pid, a, now); if (ok) G.ver++; return ok; }
   const before = G.phase === 'play' ? G.turn : null;
   if ((a.t === 'play' || a.t === 'pass') && G.phase === 'play' && G.turn === pid && G.turnAt) {
     const s = st(G, pid); s.think += Math.min(60000, now - G.turnAt); s.thinkN++;
@@ -1730,6 +1748,33 @@ function act(G, pid, a, now) {
   G.fastNow = false;
   if (G.phase === 'play' && G.turn !== before) G.turnAt = now;
   return ok;
+}
+/* ---------- ヤジと拍手 ----------
+   押せるのは、対局中にもう上がった人(都落ち・反則で抜けた人も含む)だけ。一人10秒に一度まで。
+   人間の参加者の半数以上(最低2人)が3秒以内に押したら「議場騒然」(続けて起きないよう、一度起きたら10秒は起こさない) */
+const REACTS = ['拍手', '異議あり', 'ざわざわ', 'がんばれ'];
+const REACT_GAP = 10000, RIOT_WIN = 3000;
+function canReact(G, pid) {
+  return G.phase === 'play' && !!G.players.find(p => p.id === pid) && (G.finished.includes(pid) || G.ochi === pid || (G.fouls || []).includes(pid));
+}
+function react(G, pid, a, now) {
+  const k = a.k | 0;
+  if (!canReact(G, pid) || k < 0 || k >= REACTS.length) return false;
+  G.reactAt = G.reactAt || {};
+  if (now - (G.reactAt[pid] || -1e9) < REACT_GAP) return false;
+  G.reactAt[pid] = now;
+  G.reactSeq = (G.reactSeq || 0) + 1;
+  const list = (G.reacts || []).filter(r => now - r.at < 15000);
+  list.push({ n: G.reactSeq, pid, k, at: now });
+  const near = new Set(list.filter(r => r.k >= 0 && now - r.at <= RIOT_WIN).map(r => r.pid));
+  // 「参加者の半数」は人間の参加者で数える(CPUは押さないため、CPUを含めると起こりにくくなりすぎる)。最低2人
+  const humans = G.players.filter(p => !p.cpu).length;
+  if (near.size >= Math.max(2, Math.ceil(humans / 2)) && now - (G.riotAt || -1e9) > REACT_GAP) {
+    G.riotAt = now; G.reactSeq++;
+    list.push({ n: G.reactSeq, pid: null, k: -1, at: now });
+  }
+  G.reacts = list.slice(-12);
+  return true;
 }
 function godView(G, pid, a, gv) {
   const s = st(G, pid);
@@ -3006,7 +3051,7 @@ function pubView(G, now) {
       votes: G.vote.result ? G.vote.votes : null,
     } : null,
     results: G.results, order: G.order, titles: TITLES[n] || [],
-    diag: G.diag, final: G.final || null, scenes: G.scenes || null, points: G.points || {}, comment: G.comment || null, godComment: G.godComment || null, cfgNext: G.cfgNext || null, brief: G.brief || 0, streak: G.streak || null, clears: G.clears, leader: (G.players.filter(p => !p.cpu).sort((a, b) => (a.seq || 0) - (b.seq || 0))[0] || {}).id || null,   // 議席を入れ替えても、主催は最初に入った人のまま
+    diag: G.diag, final: G.final || null, scenes: G.scenes || null, reacts: (G.reacts || []).map(r => ({ n: r.n, pid: r.pid, k: r.k })), points: G.points || {}, comment: G.comment || null, godComment: G.godComment || null, cfgNext: G.cfgNext || null, brief: G.brief || 0, streak: G.streak || null, clears: G.clears, leader: (G.players.filter(p => !p.cpu).sort((a, b) => (a.seq || 0) - (b.seq || 0))[0] || {}).id || null,   // 議席を入れ替えても、主催は最初に入った人のまま
     lawInfo: Object.fromEntries(LAW_KEYS.map(k => [k, { name: LAWS[k].name(), text: LAWS[k].text(), side: LAWS[k].side || 0, mid: !!LAWS[k].mid }])),
     kaisan: kaisanHolder(G),   // 解散の権利を持つ人(解散総選挙法があるときだけ)
   };
@@ -3033,7 +3078,7 @@ function privView(G, pid) {
 }
 
 const api = { LAW_OFF, ROUND_OPTS, AXES, TYPES16, POINTS, standings, LOCAL_RULES, RULES, defaultCfg, cleanCfg, lawUsable, SUITS, SUIT_CH, SUIT_NAME, RL, LAWS, LAW_KEYS, KANJI, TITLES, VOTE_MS, parse, label, cardSort, makeCtx, interpret, bestPlay, describe, candidates, strength,
-  newGame, addPlayer, addCpu, act, tick, pubView, privView, waitingFor, diagnose, paramOptions, cpuDecide };
+  newGame, addPlayer, addCpu, act, tick, REACTS, pubView, privView, waitingFor, diagnose, paramOptions, cpuDecide };
 if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
 
@@ -3415,6 +3460,10 @@ const S = {
   reverse(t) { noise(t, 0.45, { f: 5000, f2: 300, q: 1.2, v: 0.45, rev: 0.5, a: 0.05 }); tone(t + 0.1, 880, 0.35, { to: 330, v: 0.12, rev: 0.6, type: 'triangle' }); },
   drop(t) { card(t, 0.4); card(t + 0.12, 0.35); tone(t + 0.25, 300, 0.4, { to: 80, v: 0.25, rev: 0.6 }); },
   storm(t) { noise(t, 1.6, { f: 1200, f2: 3000, q: 0.5, v: 0.32, rev: 0.6, a: 0.3 }); noise(t + 0.2, 1.2, { type: 'highpass', f: 5000, v: 0.12, rev: 0.4, a: 0.2 }); },
+  // ヤジと拍手:小さく短い手拍子(場の札の音を邪魔しない音量)
+  react(t) { for (let i = 0; i < 4; i++) noise(t + i * 0.07, 0.045, { f: 2200, q: 0.8, v: 0.06, rev: 0.3 }); },
+  // 議場騒然:低いざわめきが膨らみ、手拍子が重なる
+  riot(t) { noise(t, 1.5, { f: 520, f2: 900, q: 0.6, v: 0.2, rev: 0.5, a: 0.3 }); for (let i = 0; i < 14; i++) noise(t + 0.15 + i * 0.075, 0.045, { f: 2400, q: 0.9, v: 0.05, rev: 0.3 }); },
   foul(t) { S.stamp(t); [N.Bb2 * 2, N.F3, N.Bb3].forEach(f => brass(t + 0.15, f, 0.7, 0.1)); timp(t + 0.15, N.Bb2, 0.7); },
   drumroll(t) { for (let i = 0; i < 34; i++) noise(t + i * 0.04, 0.05, { f: 1900, q: 0.9, v: 0.06 + i * 0.008, rev: 0.4 }); cymbal(t + 1.38, 0.2); [N.C4, N.G4, N.C5, N.E5].forEach(f => brass(t + 1.38, f, 0.9, 0.08)); },
 };
@@ -4266,7 +4315,7 @@ function vTv(pub) {
     const lh = lawHitNow(), lhit = lh && lh.pid === p.id;
     const st = lhit ? `<span class="lhs">第${E.KANJI[(pub.laws.find(l => l.key === lh.key) || { no: 1 }).no - 1]}条 適用</span>` : p.out ? '' : p.passed ? 'パス' : pub.turn === p.id ? '考え中' : (f.topPid === p.id && f.topIds.length) ? '<span class="lp">場の札</span>' : '';
     const x = 50 + RX * Math.cos(ang(i)), y = 50 + RY * Math.sin(ang(i));
-    return `<div class="tv-p seat ${pub.turn === p.id ? 'turn' : ''} ${p.out ? 'out' : ''} ${lhit ? 'lhit' : ''}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">
+    return `<div data-pid="${esc(p.id)}" class="tv-p seat ${pub.turn === p.id ? 'turn' : ''} ${p.out ? 'out' : ''} ${lhit ? 'lhit' : ''}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">
       <span class="sno">議席${i + 1}</span>${pub.next === p.id && pub.turn !== p.id ? '<span class="nxb">次</span>' : ''}
       <div class="sh"><span class="nm">${pdot(pub, p)}${esc(p.name)}</span><span class="pt">${pts[p.id] || 0}<small>点</small></span></div>
       <div class="r2"><span class="tt">${rankTag(p.title)}</span>${p.out ? `<span class="done">${p.out > 0 ? p.out + '抜け' : p.out === -1 ? '都落ち' : '反則'}</span>` : `<span class="hold">${backsHtml(p.count, 6)}<span class="ct">${p.count}<small>枚</small></span></span>`}</div>
@@ -4655,6 +4704,11 @@ function phPlay(pub, priv, m) {
     title = esc(statusLine(pub));
     if (pub.next === S.pid && pub.phase === 'play' && !m.out) note = '<b class="nextme">次はあなたの番です</b>';
     if (m.out > 0) note = `${m.out}番目に上がりました`;
+    // 上がった人(都落ち・反則で抜けた人も)は、ヤジと拍手で場に参加できる
+    if (m.out && pub.phase === 'play') {
+      const wait = Math.max(0, (S.reactUntil || 0) - Date.now());
+      bar = `<div class="ph-bar rx">${E.REACTS.map((t, k) => `<button class="btn" data-act="react" data-k="${k}" ${wait ? 'disabled' : ''}>${t}</button>`).join('')}</div>`;
+    }
     else if (m.out === -1) note = '都落ちのため、この回はここまでです';
     else if (m.out === -2) note = '反則上がりのため、この回は最下位です';
   }
@@ -4667,7 +4721,7 @@ function phPlay(pub, priv, m) {
   const half = Math.floor(n / 2);
   const ordered = Array.from({ length: n }, (_, k) => pub.players[((ci + d * (k - half)) % n + n) % n]);
   const pts = pub.points || {};
-  const plist = `<div class="ph-order" aria-label="手番の順"><div class="track" data-turn="${esc(pub.turn || '')}">${ordered.map((p, k) => `${k ? '<span class="ar" aria-hidden="true">›</span>' : ''}<div class="oc ${pub.turn === p.id ? 'turn' : ''} ${p.out ? 'out' : ''} ${p.id === S.pid ? 'me' : ''}"><span class="n">${pdot(pub, p)}${p.id === S.pid ? 'あなた' : esc(p.name)}</span><span class="s"><span class="sv">${p.out > 0 ? p.out + '抜け' : p.out === -1 ? '都落ち' : p.out === -2 ? '反則' : p.passed ? 'パス' : p.count + '枚'}</span><b>${pts[p.id] || 0}点</b></span></div>`).join('')}</div></div>`;
+  const plist = `<div class="ph-order" aria-label="手番の順"><div class="track" data-turn="${esc(pub.turn || '')}">${ordered.map((p, k) => `${k ? '<span class="ar" aria-hidden="true">›</span>' : ''}<div data-pid="${esc(p.id)}" class="oc ${pub.turn === p.id ? 'turn' : ''} ${p.out ? 'out' : ''} ${p.id === S.pid ? 'me' : ''}"><span class="n">${pdot(pub, p)}${p.id === S.pid ? 'あなた' : esc(p.name)}</span><span class="s"><span class="sv">${p.out > 0 ? p.out + '抜け' : p.out === -1 ? '都落ち' : p.out === -2 ? '反則' : p.passed ? 'パス' : p.count + '枚'}</span><b>${pts[p.id] || 0}点</b></span></div>`).join('')}</div></div>`;
   const body = `<div class="ph-table">${pileHtml(pub, 'min(11vw,52px)')}${finfo}</div>${plist}${openHandHtml(pub)}${pub.cfg.lawsOn ? lawBar(pub) : ''}
 `;
   // 状況の一文と手札は下のボタンと一つの帯にまとめ、画面が短くてもボタンの下に隠れないようにする
@@ -4898,7 +4952,7 @@ function render() {
   }
 
   prepDiagImage(real);
-  if (real && real !== S.seen) { const prev = S.seen; S.seen = real; fxCheck(prev, real); }
+  if (real && real !== S.seen) { const prev = S.seen; S.seen = real; fxCheck(prev, real); setTimeout(() => reactShow(real), 0); }
   soundButton();
   let ob = document.querySelector('.offline');
   if (S.offline && !ob) { ob = document.createElement('div'); ob.className = 'offline'; ob.textContent = '通信が切れています。つながると自動で続きから再開します。'; document.body.appendChild(ob); }
@@ -4956,6 +5010,33 @@ function pumpFx() {
     if (j.must || Date.now() - j.at < 20000) { try { j.run(); } catch (e) { /* 演出の失敗で進行を止めない */ } }
     pumpFx();
   }, wait ? wait + 120 : 0);
+}
+/* ヤジと拍手の表示:テレビ(スマホだけで遊ぶときは各自のスマホ)で、押した人の席のそばに、その人の色の吹き出しを出す。
+   画面の組み立てとは別の層に重ねるので、席の配置や進行には影響しない */
+function reactShow(pub) {
+  const list = pub.reacts || [];
+  const top = list.reduce((a, r) => Math.max(a, r.n), 0);
+  if (S.reactSeen == null || top < S.reactSeen) { S.reactSeen = top; return; }   // 読み込み直したときは、過去の分を出し直さない
+  const fresh = list.filter(r => r.n > S.reactSeen);
+  S.reactSeen = top;
+  if (!fresh.length || !bigSound(pub)) return;
+  let layer = document.getElementById('rx-layer');
+  if (!layer) { layer = document.createElement('div'); layer.id = 'rx-layer'; document.body.appendChild(layer); }
+  fresh.forEach(r => {
+    if (r.k < 0) {
+      const b = document.createElement('div'); b.className = 'rx-riot'; b.innerHTML = '<span>議場騒然</span>';
+      layer.appendChild(b); setTimeout(() => b.remove(), 2200); SFX.play('riot'); return;
+    }
+    const p = pub.players.find(x => x.id === r.pid); if (!p) return;
+    const seat = document.querySelector(`[data-pid="${CSS.escape(r.pid)}"]`);
+    const b = document.createElement('div'); b.className = 'rx-b'; b.style.setProperty('--pc', pcol(p));
+    b.innerHTML = `<span class="w">${esc(p.name)}</span>${esc(E.REACTS[r.k] || '')}`;
+    const rc = seat ? seat.getBoundingClientRect() : null;
+    if (rc && rc.width) { b.style.left = (rc.left + rc.width / 2) + 'px'; b.style.top = Math.max(8, rc.top - 6) + 'px'; }
+    else { b.style.left = '50%'; b.style.top = '14vh'; }
+    layer.appendChild(b); setTimeout(() => b.remove(), 2300);
+    SFX.play('react');
+  });
 }
 function fxCheck(prev, pub) {
   if (!prev || S.view === 'entry') return;
@@ -5166,6 +5247,14 @@ document.addEventListener('click', async ev => {
     case 'bgm': SFX.setBgm(!SFX.bgmOn()); render(); soundButton(); break;
     case 'fullscreen': toggleFullscreen(); break;
     case 'cfg-open': S.showCfg = true; render(); break;
+    case 'react': {
+      // 押せるのは10秒に一度(同じ制限はホスト側でもかけている)
+      if ((S.reactUntil || 0) > Date.now()) break;
+      S.reactUntil = Date.now() + 10000;
+      send({ t: 'react', k: +b.dataset.k }); render();
+      setTimeout(render, 10050);
+      break;
+    }
     case 'rules-open': S.showRules = true; document.querySelectorAll('.fx-confetti,.fx-crown').forEach(x => x.remove()); render(); break;
     case 'rules-close': S.showRules = false; render(); break;
     case 'rules-undo': send({ t: 'rulesNext', cfg: S.pub.cfg }); break;
