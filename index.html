@@ -3350,11 +3350,31 @@ function impulse(sec, decay) {
   }
   return b;
 }
+// ROUTE があるときは、音をそのまとめ役(グループ)に通す。グループ全体の音量の山を一つの曲線で作るため
+let ROUTE = null;
 function out(rev, gain) {
   const g = ctx.createGain(); g.gain.value = gain ?? 1;
-  g.connect(bus);
-  const s = ctx.createGain(); s.gain.value = rev ?? 0.5; g.connect(s); s.connect(revIn);
+  g.connect(ROUTE ? ROUTE.dry : bus);
+  const s = ctx.createGain(); s.gain.value = rev ?? 0.5; g.connect(s); s.connect(ROUTE ? ROUTE.wet : revIn);
   return g;
+}
+/* 音量の山:keys は [秒, 大きさ(0〜1)] の並び。点と点の間は、なめらかなS字(余弦)でつなぐ。
+   立ち上がりや消え際が角張らず、自然に膨らんで自然に引く */
+function shape(param, t, keys) {
+  const T = keys[keys.length - 1][0], n = Math.max(32, Math.ceil(T * 200)), c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * T; let k = 0; while (k < keys.length - 2 && x > keys[k + 1][0]) k++;
+    const [x0, y0] = keys[k], [x1, y1] = keys[k + 1], u = x1 > x0 ? Math.min(1, Math.max(0, (x - x0) / (x1 - x0))) : 1;
+    c[i] = Math.max(0.0001, y0 + (y1 - y0) * (0.5 - 0.5 * Math.cos(Math.PI * u)));
+  }
+  param.value = c[0]; param.setValueCurveAtTime(c, t, T);
+}
+/* まとめ役:中で鳴らした音すべてに、keys の音量の山をかける。残響へ送る分にも同じ山をかけ、響きの尾は自然に残す */
+function group(t, keys, fn) {
+  const dry = ctx.createGain(), wet = ctx.createGain(); dry.connect(bus); wet.connect(revIn);
+  shape(dry.gain, t, keys); shape(wet.gain, t, keys);
+  const prev = ROUTE; ROUTE = { dry, wet };
+  try { fn(); } finally { ROUTE = prev; }
 }
 function env(param, t, a, peak, d, sus, r, end) {
   param.cancelScheduledValues(t);
@@ -3381,6 +3401,90 @@ function tone(t, freq, dur, o) {
   osc.connect(g); g.connect(out(o.rev, 1));
   osc.start(t); osc.stop(t + dur + 0.1);
 }
+/* ---------- 人の気配の音(ヤジと拍手で使う) ---------- */
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+/* 手を打つ一打:手のひらが当たる瞬間の細かい破裂が3回ほど続き、すぐ減衰する。
+   cup(0〜1)が大きいほど手を丸めた低く太い音、小さいほど平手の高く乾いた音になる */
+function clapHit(t, v, cup) {
+  const f = 2400 - cup * 1500;
+  const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * rnd(0.9, 1.1); bp.Q.value = 1.1 + cup;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 350;
+  const g = ctx.createGain(), p = g.gain;
+  p.setValueAtTime(0.0001, t);
+  const sp = [0, rnd(0.005, 0.009), rnd(0.012, 0.018)];
+  sp.forEach((d, i) => { p.setValueAtTime(0.0001, t + d); p.linearRampToValueAtTime(v * (i === sp.length - 1 ? 1 : 0.6), t + d + 0.0012); p.exponentialRampToValueAtTime(v * 0.1, t + d + 0.006); });
+  p.exponentialRampToValueAtTime(0.0001, t + sp[2] + 0.05 + cup * 0.05);
+  src.connect(bp); bp.connect(hp); hp.connect(g); g.connect(out(0.28, 1));
+  src.start(t, Math.random() * 1.5); src.stop(t + 0.18);
+}
+/* 拍手の群れ:n人が、それぞれの手の形と速さ(1秒に4〜6回)で叩く。出だしで膨らみ、後半はまばらになって消える */
+function applause(t, n, dur, v) {
+  for (let k = 0; k < n; k++) {
+    // 叩き始めの位置を一人ずつずらし、手拍子が揃って波打たないようにする
+    const cup = Math.random(), gap = 1 / rnd(3.5, 6.5), loud = rnd(0.55, 1);
+    for (let x = rnd(0, gap * 1.3); x < dur; x += gap * rnd(0.88, 1.12)) {
+      // 後半は叩く人が一人ずつやめていくように、まばらにする(音量の引き方はまとめ役の曲線に任せる)
+      const keep = x < dur * 0.5 ? 1 : 1 - Math.pow((x - dur * 0.5) / (dur * 0.5), 1.5);
+      if (Math.random() < keep) clapHit(t + x, v * loud, cup);
+    }
+  }
+}
+/* 母音の響き(フォルマント)。男性の声の目安で、女性・高い声は少し上にずらして使う */
+const VOW = { a: [730, 1090, 2440], i: [300, 2250, 3000], u: [320, 1050, 2240], e: [530, 1840, 2480], o: [570, 840, 2410], w: [320, 700, 2300] };
+/* 人の声:声帯の音(のこぎり波)と少しの息の音を、母音の響き3つに通す。
+   o.pc:[時刻の割合, 高さの倍率]の並びで声の上げ下げを、o.v1→o.v2 で母音の移り(「わ」は w→a)を指定する。
+   高さはわずかに揺らし(ゆらぎ)、機械的な声にならないようにする */
+function voice(t, o) {
+  const dur = o.dur || 0.5, v = o.v || 0.05, sc = o.fem ? 1.17 : 1;
+  const F1 = VOW[o.v1 || 'a'], F2 = VOW[o.v2 || o.v1 || 'a'], tr = o.tr || 0.08;
+  const osc = ctx.createOscillator(); osc.type = 'sawtooth';
+  const pc = o.pc || [[0, 0.92], [0.12, 1], [1, 0.9]];
+  pc.forEach(([x, m], i) => { const tt = t + x * dur; if (i === 0) osc.frequency.setValueAtTime(o.p * m, tt); else osc.frequency.exponentialRampToValueAtTime(o.p * m, tt); });
+  // 揺れ(ビブラートとゆらぎ)は、伸ばす声だけに付ける。ざわめきの短い音節では聞き分けられないので省き、端末の負担を減らす
+  const mods = [];
+  if (dur >= 0.3) {
+    const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = rnd(4.5, 6.5); vg.gain.value = o.p * 0.018; vib.connect(vg); vg.connect(osc.frequency);
+    const jit = ctx.createOscillator(), jg = ctx.createGain(); jit.type = 'triangle'; jit.frequency.value = rnd(11, 17); jg.gain.value = o.p * 0.01; jit.connect(jg); jg.connect(osc.frequency);
+    mods.push(vib, jit);
+  }
+  const breath = ctx.createBufferSource(); breath.buffer = noiseBuf; breath.loop = true;
+  const bg = ctx.createGain(); bg.gain.value = o.breath ?? 0.18; breath.connect(bg);
+  const tilt = ctx.createBiquadFilter(); tilt.type = 'lowpass'; tilt.frequency.value = 2600; tilt.Q.value = 0.5;
+  osc.connect(tilt);
+  const mix = ctx.createGain();
+  [[0, 1, 80], [1, 0.55, 110], [2, 0.28, 160]].forEach(([k, amp, bw]) => {
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(F1[k] * sc, t); bp.frequency.linearRampToValueAtTime(F2[k] * sc, t + tr);
+    bp.Q.value = (F2[k] * sc) / bw;
+    const gg = ctx.createGain(); gg.gain.value = amp * 3.2;
+    tilt.connect(bp); bg.connect(bp); bp.connect(gg); gg.connect(mix);
+  });
+  const g = ctx.createGain(); env(g.gain, t, o.a || 0.04, v, dur, 0.75, o.r || 0.26, t + dur * 0.72);
+  mix.connect(g); g.connect(out(o.rev ?? 0.22, 1));
+  [osc, ...mods].forEach(x => { x.start(t); x.stop(t + dur + 0.4); }); breath.start(t, Math.random()); breath.stop(t + dur + 0.4);
+}
+/* 子音:「さ・し」の擦れる音と、「た・か」の破裂を、雑音の短い一打で作る */
+function consonant(t, kind, v) {
+  if (kind === 's') noise(t, 0.06, { type: 'highpass', f: rnd(3800, 5500), v: v * 0.5, rev: 0.3, a: 0.01 });
+  else noise(t, 0.012, { f: rnd(1500, 3000), q: 0.8, v: v * 0.7, rev: 0.25 });
+}
+/* ゲームのガヤ:高めの声で、短い音節を弾むような上げ下げで続ける(人の話し声を、少しおもちゃっぽく)。
+   n人が dur 秒しゃべる。息の音を減らし、響きも短くして、明るく軽く聞こえるようにする */
+function babble(t, n, dur, v) {
+  for (let k = 0; k < n; k++) {
+    const fem = k % 2 === 0, p0 = fem ? rnd(250, 330) : rnd(150, 200);
+    for (let x = rnd(0, 0.15); x < dur; ) {
+      const d = rnd(0.06, 0.12), up = Math.random() < 0.5;
+      voice(t + x, { p: p0 * rnd(0.92, 1.1), fem, dur: d, v1: pick(['a', 'i', 'u', 'e', 'o']), v2: pick(['a', 'i', 'u', 'e', 'o']), tr: d * 0.8,
+        v, a: 0.012, r: 0.04, breath: 0.06, rev: 0.15, pc: up ? [[0, 0.9], [1, 1.18]] : [[0, 1.12], [1, 0.9]] });
+      x += d + rnd(0.015, 0.05);
+    }
+  }
+}
+/* 人だかりの声:n人の声を、高さ・男女・出だしを少しずつ変えて重ねる */
+function crowd(t, n, mk) { for (let i = 0; i < n; i++) voice(t + rnd(0, 0.14), mk(i)); }
 /* 金管:のこぎり波3本を少しずらし、開いていく低域通過で息の立ち上がりを作る */
 function brass(t, freq, dur, v) {
   const g = ctx.createGain(); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 1.2;
@@ -3473,8 +3577,45 @@ const S = {
   storm(t) { noise(t, 1.6, { f: 1200, f2: 3000, q: 0.5, v: 0.32, rev: 0.6, a: 0.3 }); noise(t + 0.2, 1.2, { type: 'highpass', f: 5000, v: 0.12, rev: 0.4, a: 0.2 }); },
   // ヤジと拍手:小さく短い手拍子(場の札の音を邪魔しない音量)
   react(t) { for (let i = 0; i < 4; i++) noise(t + i * 0.07, 0.045, { f: 2200, q: 0.8, v: 0.06, rev: 0.3 }); },
-  // 議場騒然:低いざわめきが膨らみ、手拍子が重なる
-  riot(t) { noise(t, 1.5, { f: 520, f2: 900, q: 0.6, v: 0.2, rev: 0.5, a: 0.3 }); for (let i = 0; i < 14; i++) noise(t + 0.15 + i * 0.075, 0.045, { f: 2400, q: 0.9, v: 0.05, rev: 0.3 }); },
+  // ヤジ4種。どれも場の札の音を邪魔しない小さな音量で、1秒前後で終わる
+  // ここからヤジ4種と議場騒然。人の声や拍手の手触りは残しつつ、楽器の短い合図を重ね、ゲームらしく明るく軽くする
+  // 拍手:16人ほどの拍手に、出だしのきらっとした鈴を添える。0.2秒でふくらみ、まばらになりながら引く
+  clap(t) {
+    bell(t, N.E6, 0.05, 2.01); bell(t + 0.07, N.G6, 0.045, 2.01);
+    group(t, [[0, 0.3], [0.18, 1], [0.7, 1], [1.5, 0]], () => applause(t, 16, 1.5, 0.72));
+  },
+  // 異議あり:机をトンと叩き、金管が「ブッ・ブー」と下がる。そこに数人の「えー」が短く乗る
+  objection(t) {
+    tone(t, 160, 0.1, { to: 80, v: 0.22, rev: 0.15 }); noise(t, 0.035, { type: 'lowpass', f: 1000, v: 0.14, rev: 0.15 });
+    brass(t + 0.06, N.A3, 0.12, 0.055); brass(t + 0.2, 155.56, 0.3, 0.055);
+    group(t + 0.08, [[0, 0.3], [0.1, 1], [0.35, 1], [0.7, 0]], () =>
+      crowd(t + 0.08, 4, i => ({ p: i < 2 ? rnd(140, 175) : rnd(240, 290), fem: i >= 2, dur: rnd(0.38, 0.5), v1: 'e', v2: 'e', v: 0.05,
+        pc: [[0, 1], [0.4, 1.12], [1, 0.86]], breath: 0.1, a: 0.04, r: 0.12 })));
+  },
+  // ざわざわ:明るいガヤ(高めの声の短いおしゃべり)に、木琴の「ぽこぽこ」を小さく混ぜる。0.2秒で寄ってきて、0.5秒で引く
+  murmur(t) {
+    group(t, [[0, 0], [0.2, 1], [0.6, 1], [1.1, 0]], () => babble(t, 6, 1.0, 0.045));
+    [N.G5, N.E5, N.G5, N.C5].forEach((f, i) => marimba(t + 0.08 + i * 0.13, f, 0.05));
+  },
+  // がんばれ:木琴の駆け上がりに、明るい「わー!」と指笛と拍手。勢いよく立ち上がって、0.6秒で引く
+  cheer(t) {
+    [N.C5, N.E5, N.G5, N.C6].forEach((f, i) => marimba(t + i * 0.06, f, 0.1));
+    group(t + 0.05, [[0, 0.5], [0.08, 1], [0.6, 1], [1.2, 0]], () => {
+      crowd(t + 0.05, 6, i => ({ p: i % 2 ? rnd(270, 340) : rnd(170, 220), fem: i % 2 === 1, dur: rnd(0.55, 0.75), v1: 'w', v2: 'a', tr: 0.08, v: 0.055,
+        pc: [[0, 0.88], [0.2, 1], [0.7, 1.14], [1, 1.06]], breath: 0.1, a: 0.04, r: 0.16 }));
+      tone(t + 0.15, 1900, 0.34, { to: 2800, glide: 0.16, v: 0.05, rev: 0.2 });
+      applause(t + 0.15, 4, 1.0, 0.6);
+    });
+  },
+  // 議場騒然:ガヤとティンパニの連打が0.6秒かけて膨らみ、頂点で金管が「ジャン!」。拍手が残って1秒かけて静まる
+  riot(t) {
+    group(t, [[0, 0.2], [0.6, 1], [1.0, 1], [1.9, 0]], () => {
+      babble(t, 9, 1.7, 0.045);
+      for (let i = 0; i < 14; i++) tone(t + i * 0.045, N.G2 * 1.5, 0.12, { to: N.G2, glide: 0.06, v: 0.03 + i * 0.007, rev: 0.25 });
+      applause(t + 0.5, 8, 1.3, 0.65);
+    });
+    [N.C4, N.E4, N.G4].forEach(f => brass(t + 0.62, f, 0.45, 0.05)); timp(t + 0.62, N.C3, 0.25);
+  },
   foul(t) { S.stamp(t); [N.Bb2 * 2, N.F3, N.Bb3].forEach(f => brass(t + 0.15, f, 0.7, 0.1)); timp(t + 0.15, N.Bb2, 0.7); },
   drumroll(t) { for (let i = 0; i < 34; i++) noise(t + i * 0.04, 0.05, { f: 1900, q: 0.9, v: 0.06 + i * 0.008, rev: 0.4 }); cymbal(t + 1.38, 0.2); [N.C4, N.G4, N.C5, N.E5].forEach(f => brass(t + 1.38, f, 0.9, 0.08)); },
 };
@@ -5060,7 +5201,7 @@ function rxPump() {
     if (rc && rc.width) { b.style.left = (rc.left + rc.width / 2) + 'px'; b.style.top = Math.max(8, rc.top - 6) + 'px'; }
     else { b.style.left = '50%'; b.style.top = '14vh'; }
     layer.appendChild(b); setTimeout(() => b.remove(), 2300);
-    SFX.play('react');
+    SFX.play(['clap', 'objection', 'murmur', 'cheer'][r.k] || 'react');   // ヤジの種類ごとに音を変える
   });
 }
 function fxCheck(prev, pub) {
