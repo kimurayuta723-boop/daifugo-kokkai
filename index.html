@@ -2984,8 +2984,9 @@ function pubView(G, now) {
   const n = G.players.length;
   return {
     code: G.code, mode: G.mode, phase: G.phase, round: G.round, last: isLast(G), ver: G.ver, now: now || Date.now(),
-    players: G.players.map(p => ({
-      id: p.id, name: p.name, cpu: p.cpu, color: p.color || 0, title: titleOf(G, p.id),
+    players: G.players.map((p, i) => ({
+      // 色の番号がない(この機能より前に作った議場の)ときは、席の順で割り当てる
+      id: p.id, name: p.name, cpu: p.cpu, color: p.color != null ? p.color : i, title: titleOf(G, p.id),
       persona: p.cpu && p.persona && PERSONAS[p.persona] ? { label: PERSONAS[p.persona].label, desc: PERSONAS[p.persona].desc } : null,
       count: G.hands[p.id] ? G.hands[p.id].length : 0,
       out: G.finished.includes(p.id) ? G.finished.indexOf(p.id) + 1 : (G.ochi === p.id ? -1 : (G.fouls || []).includes(p.id) ? -2 : 0),
@@ -4547,7 +4548,12 @@ function vPhone(pub, priv) {
   if (RULES_PHASES.includes(pub.phase) && pub.cfgNext) body = `<p class="rules-next top">${esc(rulesNextText(pub))}</p>` + body;
   // 対局中の手番の見た目:自分の番は画面の縁を金色で囲み、他の人の番は自分の手札を少し暗くする
   const meP = pub.players.find(p => p.id === S.pid);
-  const turnCls = pub.phase !== 'play' || !meP || meP.out ? '' : pub.turn === S.pid ? 'myturn' : 'waiting';
+  // 対局中に本人の操作を待っている場面(7渡し・10捨て・下剋上・廃止の選択・カード交換など)も「自分の番」として扱う。
+  // 法案の指定(mark)のように相談が続く場面は、明滅で急かさないよう対象にしない
+  const pr = priv && priv.prompt, ACT = ['exchange', 'give7', 'drop10', 'tsure', 'gekokujo', 'repeal'];
+  const inRound = pub.phase === 'play' || ACT.includes(pub.phase);
+  const mineNow = (pub.phase === 'play' && pub.turn === S.pid) || (pr && ACT.includes(pr.type));
+  const turnCls = !meP ? '' : mineNow ? 'myturn' : inRound && pub.phase !== 'exchange' && !meP.out ? 'waiting' : '';
   return `<div class="ph ph-${pub.phase} ${turnCls}" style="--mc:${pcol(meP)}">${top}<div class="ph-body">${body}</div>${dock ? `<div class="ph-dock">${dock}${bar}</div>` : bar}</div>`;
 }
 function optHtml(pub, k, on, ro, marked) {
