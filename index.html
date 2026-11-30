@@ -1028,6 +1028,15 @@ html,body{overflow-x:clip}
 .mini-table .tot{margin-left:.8em;font-size:.82em;color:var(--sub)}
 .ph .rules-next.top{margin:0 0 10px;padding:8px 12px;border:1px solid var(--gold);border-radius:8px;font-size:13.5px}
 
+/* 自分の番:画面の縁を金色の線で囲む。10秒動きがなければ、縁をゆっくり明滅させて促す
+   (画面を描き直すたびに数え直すので、札を選ぶなど操作している間は明滅しない) */
+.ph.myturn::after{content:"";position:fixed;inset:0;border:4px solid var(--gold2);pointer-events:none;z-index:40;animation:turnNudge 1.8s ease-in-out 10s infinite}
+@keyframes turnNudge{0%,100%{opacity:1}50%{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.ph.myturn::after{animation:none}}
+/* 他の人の番:自分の手札を少し暗くし、番が来たときの明るさの差で気づけるようにする */
+.ph .fan .card{transition:transform .18s ease,filter .3s ease}
+.ph.waiting .fan .card{filter:brightness(.62) saturate(.75)}
+
 </style>
 <script>
 /* ===== Firebaseの設定 =====
@@ -4393,7 +4402,10 @@ function vPhone(pub, priv) {
     default: { const r = phPlay(pub, priv, m); body = r.body; bar = r.bar; dock = r.dock || ''; }
   }
   if (RULES_PHASES.includes(pub.phase) && pub.cfgNext) body = `<p class="rules-next top">${esc(rulesNextText(pub))}</p>` + body;
-  return `<div class="ph ph-${pub.phase}">${top}<div class="ph-body">${body}</div>${dock ? `<div class="ph-dock">${dock}${bar}</div>` : bar}</div>`;
+  // 対局中の手番の見た目:自分の番は画面の縁を金色で囲み、他の人の番は自分の手札を少し暗くする
+  const meP = pub.players.find(p => p.id === S.pid);
+  const turnCls = pub.phase !== 'play' || !meP || meP.out ? '' : pub.turn === S.pid ? 'myturn' : 'waiting';
+  return `<div class="ph ph-${pub.phase} ${turnCls}">${top}<div class="ph-body">${body}</div>${dock ? `<div class="ph-dock">${dock}${bar}</div>` : bar}</div>`;
 }
 function optHtml(pub, k, on, ro, marked) {
   const L = pub.lawInfo[k];
