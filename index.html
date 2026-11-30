@@ -1085,6 +1085,31 @@ html,body{overflow-x:clip}
 /* ヤジの層は、ゲームの知らせの帯(50)と演出(80)より下に置く。進行の情報がいつも上に来るように */
 #rx-layer{z-index:45}
 
+/* 版の表示(ホームの最下部、目立たせない) */
+.home .ver{margin:10px 0 0;font-size:12px;color:var(--sub);opacity:.7;letter-spacing:.08em}
+/* ホームを画面の高さに合わせる:どの端末でも「開く」「入る」の3つのボタンが最初の画面に収まるよう、
+   建物の絵・題字・余白を画面の高さに比例して縮める(縦に余裕のある画面では、これまでどおりの大きさ) */
+.home{padding-top:min(5vh,40px)}
+.home .hall{width:100%;max-width:min(440px,46vh)}
+.home .logo{font-size:min(44px,11vw,7.2vh)}
+.home .rule{margin:min(16px,2vh) 0 4px}
+.home .lead{margin:min(10px,1.4vh) 0 min(30px,3.6vh);line-height:min(1.95,0.26vh + 1.5)}
+.home .stack{gap:min(12px,1.6vh)}
+@media (max-height:620px){
+  .home .lead{font-size:13px}
+  .home .stack .btn{min-height:44px;padding-top:0;padding-bottom:0}
+}
+@media (min-aspect-ratio:4/3){ .home .hall{max-width:min(440px,36vh)} }
+@media (max-height:520px) and (max-aspect-ratio:4/3){ .home .hall{max-width:min(440px,38vh)} .home .rule{display:none} }
+
+/* 現行法の欄:法律が多くて入りきらないとき、名前を縮めて「開く」を右端に残す */
+.lawbar .lh,.lawbar .more{flex:none}
+.lawbar .lbs{flex:1 1 auto;min-width:0;display:flex;gap:10px;overflow:hidden}
+.lawbar .lbs .lb{flex:0 1 auto;min-width:0}
+.lawbar .lbs .lb .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lawbar .lbs .lb .ill{flex:none}
+.lawbar .lb .ill{color:var(--docink);stroke:var(--docink);--sw:1.7px;padding:1px}
+
 </style>
 <script>
 /* ===== Firebaseの設定 =====
@@ -4252,6 +4277,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button></div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード:同じブラウザのタブ同士でだけつながります。' : ''}</p>
+    <p class="ver">版 1130-1936</p>
   </div>`;
 }
 
@@ -4776,7 +4802,8 @@ function openHandHtml(pub) {
 }
 function lawBar(pub) {
   const n = pub.laws.length;
-  if (!S.showLaws) return `<button class="lawbar" data-act="laws"><span>現行法</span>${n ? pub.laws.map(l => `<span class="lb ${lawHitNow(l.key) ? 'hit' : ''}">${I.law(l.key)}${esc(l.name)}</span>`).join('') : '<span class="lb none">なし</span>'}<span class="more">${n ? '開く' : ''}</span></button>`;
+  // 法律の名前は「lbs」の枠に入れ、入りきらない分は名前の末尾を「…」で縮める。「開く」は右端に固定して、常に見えるようにする
+  if (!S.showLaws) return `<button class="lawbar" data-act="laws"><span class="lh">現行法</span><span class="lbs">${n ? pub.laws.map(l => `<span class="lb ${lawHitNow(l.key) ? 'hit' : ''}">${I.lawPlain(l.key)}<span class="t">${esc(l.name)}</span></span>`).join('') : '<span class="lb none">なし</span>'}</span><span class="more">${n ? '開く' : ''}</span></button>`;
   return `<div class="lawlist"><button class="lawbar" data-act="laws"><span>現行法</span><span class="more">閉じる</span></button><div class="doc">${lawsHtml(pub)}</div></div>`;
 }
 /* 手札を扇形に並べる位置 */
