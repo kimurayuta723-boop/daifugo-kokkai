@@ -1082,6 +1082,9 @@ html,body{overflow-x:clip}
 @media (prefers-reduced-motion:reduce){.rx-b,.rx-riot{animation:none}}
 .is-tv .rx-riot{right:29vw}
 
+/* ヤジの層は、ゲームの知らせの帯(50)と演出(80)より下に置く。進行の情報がいつも上に来るように */
+#rx-layer{z-index:45}
+
 </style>
 <script>
 /* ===== Firebaseの設定 =====
@@ -5020,9 +5023,20 @@ function reactShow(pub) {
   const fresh = list.filter(r => r.n > S.reactSeen);
   S.reactSeen = top;
   if (!fresh.length || !bigSound(pub)) return;
+  // ゲームの演出や知らせの帯が出ている間は待たせ、終わってから出す(対局の情報を隠さないため)。
+  // 6秒以上待たされたものは、今さら出しても場に合わないので出さない
+  S.rxQ = (S.rxQ || []).concat(fresh.map(r => ({ r, at: Date.now() })));
+  rxPump();
+}
+function rxPump() {
+  if (S.rxTimer || !S.rxQ || !S.rxQ.length) return;
+  const wait = Math.max(0, (S.fxUntil || 0) - Date.now());
+  if (wait > 0) { S.rxTimer = setTimeout(() => { S.rxTimer = null; rxPump(); }, wait + 150); return; }
+  const now = Date.now(), pub = S.pub, q = S.rxQ.filter(x => now - x.at < 6000); S.rxQ = [];
+  if (!pub || pub.phase !== 'play' || !q.length) return;
   let layer = document.getElementById('rx-layer');
   if (!layer) { layer = document.createElement('div'); layer.id = 'rx-layer'; document.body.appendChild(layer); }
-  fresh.forEach(r => {
+  q.map(x => x.r).forEach(r => {
     if (r.k < 0) {
       const b = document.createElement('div'); b.className = 'rx-riot'; b.innerHTML = '<span>議場騒然</span>';
       layer.appendChild(b); setTimeout(() => b.remove(), 2200); SFX.play('riot'); return;
