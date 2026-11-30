@@ -1741,6 +1741,9 @@ function act(G, pid, a, now) {
     const waitOf = k => k === 'kaisan' ? 4800 : k === 'rev' ? 4200 : k.startsWith('r-') ? 3200 : k === 'cut' ? 2500 : k === 'repeal' ? 3400 : k === 'law' ? 2600 : k === 'out' ? 2200 : 0;
     const wait = (G.flashes || []).filter(f => f.n > fn).reduce((a, f) => a + waitOf(f.kind || ''), 0);
     G.cpuAt = Math.max(G.cpuAt || 0, now + wait);
+    // 演出や知らせの帯が出ている間は、ヤジと拍手を受け付けない(帯だけの知らせも1.8秒は出ている)
+    const quiet = (G.flashes || []).filter(f => f.n > fn).reduce((a, f) => a + Math.max(1800, waitOf(f.kind || '')), 0);
+    G.quietUntil = Math.max(G.quietUntil || 0, now + quiet);
   }
   // 残りがCPUだけなら早送り:演出の待ちを省き、0.45秒ごとに次の手を打つ(知らせは帯だけで流す)
   if (ok && G.fastNow) {
@@ -1763,6 +1766,8 @@ function canReact(G, pid) {
 function react(G, pid, a, now) {
   const k = a.k | 0;
   if (!canReact(G, pid) || k < 0 || k >= REACTS.length) return false;
+  // 演出の最中は受け付けない。受け付けなかったときは、10秒の待ちも数えない
+  if (now < (G.quietUntil || 0)) return false;
   G.reactAt = G.reactAt || {};
   if (now - (G.reactAt[pid] || -1e9) < REACT_GAP) return false;
   G.reactAt[pid] = now;
@@ -3054,7 +3059,9 @@ function pubView(G, now) {
       votes: G.vote.result ? G.vote.votes : null,
     } : null,
     results: G.results, order: G.order, titles: TITLES[n] || [],
-    diag: G.diag, final: G.final || null, scenes: G.scenes || null, reacts: (G.reacts || []).map(r => ({ n: r.n, pid: r.pid, k: r.k })), points: G.points || {}, comment: G.comment || null, godComment: G.godComment || null, cfgNext: G.cfgNext || null, brief: G.brief || 0, streak: G.streak || null, clears: G.clears, leader: (G.players.filter(p => !p.cpu).sort((a, b) => (a.seq || 0) - (b.seq || 0))[0] || {}).id || null,   // 議席を入れ替えても、主催は最初に入った人のまま
+    diag: G.diag, final: G.final || null, scenes: G.scenes || null, reacts: (G.reacts || []).map(r => ({ n: r.n, pid: r.pid, k: r.k })),
+    // ヤジのボタンを止めておく残り時間(ミリ秒)。端末の時計の差を避けるため、公開した時点からの残りで渡す
+    quietMs: Math.max(0, (G.quietUntil || 0) - Date.now()), reactLeft: Object.fromEntries(Object.entries(G.reactAt || {}).map(([id, t]) => [id, Math.max(0, t + REACT_GAP - Date.now())])), points: G.points || {}, comment: G.comment || null, godComment: G.godComment || null, cfgNext: G.cfgNext || null, brief: G.brief || 0, streak: G.streak || null, clears: G.clears, leader: (G.players.filter(p => !p.cpu).sort((a, b) => (a.seq || 0) - (b.seq || 0))[0] || {}).id || null,   // 議席を入れ替えても、主催は最初に入った人のまま
     lawInfo: Object.fromEntries(LAW_KEYS.map(k => [k, { name: LAWS[k].name(), text: LAWS[k].text(), side: LAWS[k].side || 0, mid: !!LAWS[k].mid }])),
     kaisan: kaisanHolder(G),   // 解散の権利を持つ人(解散総選挙法があるときだけ)
   };
@@ -4709,7 +4716,10 @@ function phPlay(pub, priv, m) {
     if (m.out > 0) note = `${m.out}番目に上がりました`;
     // 上がった人(都落ち・反則で抜けた人も)は、ヤジと拍手で場に参加できる
     if (m.out && pub.phase === 'play') {
-      const wait = Math.max(0, (S.reactUntil || 0) - Date.now());
+      // 押せないのは、10秒の待ちの間と、ゲームの演出が出ている間。どちらもホストから届いた残り時間で決める
+      const since = Date.now() - (S.pubAt || Date.now());
+      const wait = Math.max(0, ((pub.reactLeft || {})[S.pid] || 0) - since, (pub.quietMs || 0) - since, (S.reactLock || 0) - Date.now());
+      if (wait > 0) { clearTimeout(S.rxRender); S.rxRender = setTimeout(render, wait + 60); }
       bar = `<div class="ph-bar rx">${E.REACTS.map((t, k) => `<button class="btn" data-act="react" data-k="${k}" ${wait ? 'disabled' : ''}>${t}</button>`).join('')}</div>`;
     }
     else if (m.out === -1) note = '都落ちのため、この回はここまでです';
@@ -5023,8 +5033,8 @@ function reactShow(pub) {
   const fresh = list.filter(r => r.n > S.reactSeen);
   S.reactSeen = top;
   if (!fresh.length || !bigSound(pub)) return;
-  // ゲームの演出や知らせの帯が出ている間は待たせ、終わってから出す(対局の情報を隠さないため)。
-  // 6秒以上待たされたものは、今さら出しても場に合わないので出さない
+  // 演出の最中のヤジはホストが受け付けないので、ここに届くのは演出の外で押されたものだけ。
+  // ただし画面の演出の終わりとは少しずれるので、まだ演出が出ていれば少しだけ待ち、1.2秒を超えたら出さない
   S.rxQ = (S.rxQ || []).concat(fresh.map(r => ({ r, at: Date.now() })));
   rxPump();
 }
@@ -5032,7 +5042,7 @@ function rxPump() {
   if (S.rxTimer || !S.rxQ || !S.rxQ.length) return;
   const wait = Math.max(0, (S.fxUntil || 0) - Date.now());
   if (wait > 0) { S.rxTimer = setTimeout(() => { S.rxTimer = null; rxPump(); }, wait + 150); return; }
-  const now = Date.now(), pub = S.pub, q = S.rxQ.filter(x => now - x.at < 6000); S.rxQ = [];
+  const now = Date.now(), pub = S.pub, q = S.rxQ.filter(x => now - x.at < 1200); S.rxQ = [];
   if (!pub || pub.phase !== 'play' || !q.length) return;
   let layer = document.getElementById('rx-layer');
   if (!layer) { layer = document.createElement('div'); layer.id = 'rx-layer'; document.body.appendChild(layer); }
@@ -5262,11 +5272,10 @@ document.addEventListener('click', async ev => {
     case 'fullscreen': toggleFullscreen(); break;
     case 'cfg-open': S.showCfg = true; render(); break;
     case 'react': {
-      // 押せるのは10秒に一度(同じ制限はホスト側でもかけている)
-      if ((S.reactUntil || 0) > Date.now()) break;
-      S.reactUntil = Date.now() + 10000;
+      // 押せるのは10秒に一度。待ちはホストが受け付けたときだけ始まるので、ここでは二度押しを防ぐ短い間だけ止める
+      if ((S.reactLock || 0) > Date.now()) break;
+      S.reactLock = Date.now() + 1500;
       send({ t: 'react', k: +b.dataset.k }); render();
-      setTimeout(render, 10050);
       break;
     }
     case 'rules-open': S.showRules = true; document.querySelectorAll('.fx-confetti,.fx-crown').forEach(x => x.remove()); render(); break;
