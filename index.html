@@ -1756,17 +1756,18 @@ function act(G, pid, a, now) {
   return ok;
 }
 /* ---------- ヤジと拍手 ----------
-   押せるのは、対局中にもう上がった人(都落ち・反則で抜けた人も含む)だけ。一人10秒に一度まで。
+   押せるのは、対局中にもう上がった人(都落ち・反則で抜けた人も含む)だけ。一人5秒に一度まで。
    人間の参加者の半数以上(最低2人)が3秒以内に押したら「議場騒然」(続けて起きないよう、一度起きたら10秒は起こさない) */
 const REACTS = ['拍手', '異議あり', 'ざわざわ', 'がんばれ'];
-const REACT_GAP = 10000, RIOT_WIN = 3000;
+// ヤジは一人5秒に一度。議場騒然は続けて起きるとうるさいので、一度起きたら10秒は起こさない
+const REACT_GAP = 5000, RIOT_GAP = 10000, RIOT_WIN = 3000;
 function canReact(G, pid) {
   return G.phase === 'play' && !!G.players.find(p => p.id === pid) && (G.finished.includes(pid) || G.ochi === pid || (G.fouls || []).includes(pid));
 }
 function react(G, pid, a, now) {
   const k = a.k | 0;
   if (!canReact(G, pid) || k < 0 || k >= REACTS.length) return false;
-  // 演出の最中は受け付けない。受け付けなかったときは、10秒の待ちも数えない
+  // 演出の最中は受け付けない。受け付けなかったときは、5秒の待ちも数えない
   if (now < (G.quietUntil || 0)) return false;
   G.reactAt = G.reactAt || {};
   if (now - (G.reactAt[pid] || -1e9) < REACT_GAP) return false;
@@ -1777,7 +1778,7 @@ function react(G, pid, a, now) {
   const near = new Set(list.filter(r => r.k >= 0 && now - r.at <= RIOT_WIN).map(r => r.pid));
   // 「参加者の半数」は人間の参加者で数える(CPUは押さないため、CPUを含めると起こりにくくなりすぎる)。最低2人
   const humans = G.players.filter(p => !p.cpu).length;
-  if (near.size >= Math.max(2, Math.ceil(humans / 2)) && now - (G.riotAt || -1e9) > REACT_GAP) {
+  if (near.size >= Math.max(2, Math.ceil(humans / 2)) && now - (G.riotAt || -1e9) > RIOT_GAP) {
     G.riotAt = now; G.reactSeq++;
     list.push({ n: G.reactSeq, pid: null, k: -1, at: now });
   }
@@ -4716,7 +4717,7 @@ function phPlay(pub, priv, m) {
     if (m.out > 0) note = `${m.out}番目に上がりました`;
     // 上がった人(都落ち・反則で抜けた人も)は、ヤジと拍手で場に参加できる
     if (m.out && pub.phase === 'play') {
-      // 押せないのは、10秒の待ちの間と、ゲームの演出が出ている間。どちらもホストから届いた残り時間で決める
+      // 押せないのは、5秒の待ちの間と、ゲームの演出が出ている間。どちらもホストから届いた残り時間で決める
       const since = Date.now() - (S.pubAt || Date.now());
       const wait = Math.max(0, ((pub.reactLeft || {})[S.pid] || 0) - since, (pub.quietMs || 0) - since, (S.reactLock || 0) - Date.now());
       if (wait > 0) { clearTimeout(S.rxRender); S.rxRender = setTimeout(render, wait + 60); }
@@ -5272,7 +5273,7 @@ document.addEventListener('click', async ev => {
     case 'fullscreen': toggleFullscreen(); break;
     case 'cfg-open': S.showCfg = true; render(); break;
     case 'react': {
-      // 押せるのは10秒に一度。待ちはホストが受け付けたときだけ始まるので、ここでは二度押しを防ぐ短い間だけ止める
+      // 押せるのは5秒に一度。待ちはホストが受け付けたときだけ始まるので、ここでは二度押しを防ぐ短い間だけ止める
       if ((S.reactLock || 0) > Date.now()) break;
       S.reactLock = Date.now() + 1500;
       send({ t: 'react', k: +b.dataset.k }); render();
