@@ -19,8 +19,8 @@
   --damask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Cpath d='M18 2l16 16-16 16L2 18z' fill='none' stroke='%23681c29' stroke-width='1'/%3E%3Ccircle cx='18' cy='18' r='2' fill='%23681c29'/%3E%3C/svg%3E");
 }
 /* 革命中:議場が暗転し、金が朱に変わる */
-body.rev{--bg:#171412;--bg2:#100e0c;--fg:#f3ead6;--sub:#a99c88;--rule:#3c3631;--gold:#d9562d;--gold2:#f08a5f;--table:#241a14;--tableline:#d9562d;
-  --damask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Cpath d='M18 2l16 16-16 16L2 18z' fill='none' stroke='%23262120' stroke-width='1'/%3E%3C/svg%3E")}
+body.rev{--bg:#2b2420;--bg2:#221c19;--fg:#f5eddb;--sub:#c2b49e;--rule:#51473f;--gold:#e0603a;--gold2:#f39a73;--table:#3a2b21;--tableline:#e0603a;
+  --damask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Cpath d='M18 2l16 16-16 16L2 18z' fill='none' stroke='%23392f2a' stroke-width='1'/%3E%3C/svg%3E")}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{background:var(--bg) var(--damask);color:var(--fg);font-family:var(--sans);letter-spacing:.04em;line-height:1.75;
@@ -1062,6 +1062,9 @@ html,body{overflow-x:clip}
 .oc.turn .n .pc,.oc.me .n .pc{box-shadow:none}
 /* スマホ上部の区切り線は、自分の色にする */
 .ph .ph-top{border-bottom:3px solid var(--mc,var(--gold))}
+
+/* 現行法の欄の絵:地の色(臙脂・墨)の上では線が沈むので、生成りの丸い台紙にのせる */
+.lawbar .lb .ill{width:22px;height:22px;padding:2px;border-radius:50%;background:var(--doc);flex:none}
 
 </style>
 <script>
