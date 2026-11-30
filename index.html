@@ -1127,8 +1127,21 @@ html,body{overflow-x:clip}
 .ph-final .pm-head .chair-art{width:72px}
 .ph-final .pm-head .pm-k{margin-top:0}
 /* 見出しの改行:語の途中で折り返さず、行の長さをそろえる(日本語は文節で区切る) */
-h1,h2,h3,.big,.eyebrow,.ty,.tc-nm,.zc .nm,.zc .ct,.sb,.lead,.pm-k,.final-wrap .k,.scenes .k{word-break:auto-phrase;text-wrap:balance}
+h1,h2,h3,.big,.eyebrow,.ty,.tc-nm,.zc .nm,.zc .ct,.sb,.lead,.pm-k,.final-wrap .k,.scenes .k,.diag-type,.diag-sub,.dg .sub{word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
+/* 改行の位置は app.js の jwrap() が文節の切れ目に入れる <wbr> だけにする(Safari でも語の途中で切れないように) */
 p,.sub,.small{text-wrap:pretty}
+
+/* 診断の札:絵と四文字の記号だけ。札の地は人物画の地(生成り)とそろえ、絵の縁が見えないようにする */
+.type-card{background:var(--doc);gap:0;justify-content:flex-end}
+.type-card::before{z-index:1;pointer-events:none}
+/* 絵は内枠の下の線に立たせ、左右と上の縁だけを札の地になじませる */
+.type-card .ill.type-art{width:calc(100% - 1.8vw);margin-bottom:.9vw;border:0;border-radius:0;background:none;
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 8%,#000 92%,transparent),linear-gradient(to bottom,transparent,#000 8%);-webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to right,transparent,#000 8%,#000 92%,transparent),linear-gradient(to bottom,transparent,#000 8%);mask-composite:intersect}
+.ph-diag .type-card .ill.type-art{width:calc(100% - 14px);margin-bottom:7px}
+.type-card .tc-ix{display:flex;flex-direction:column;align-items:center;gap:.18em;font-size:1.15em}
+.type-card .tc-ix i{font-style:normal}
+.ph-diag .type-card .tc-ix{font-size:12px}.ph-diag .type-card .tc-ix.tl{left:11px;top:12px}.ph-diag .type-card .tc-ix.br{right:11px;bottom:12px}
 
 </style>
 <script>
@@ -4313,7 +4326,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button></div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード:同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1201-0020</p>
+    <p class="ver">版 1201-0033</p>
   </div>`;
 }
 
@@ -4672,7 +4685,6 @@ function vTvDiag(pub) {
     <div class="eyebrow">今夜の本性診断 ${step}/${n}</div>
     <div class="diag-who">${pdot(pub, p)}${esc(p.name)}さんは</div>
     <div class="diag-type">${esc(d.name)}</div>
-    <div class="dx-code">${d.chars.map(c => `<span>${c}</span>`).join('')}</div>
     <div class="diag-sub">${esc(d.catch)}</div>
     ${axesHtml(d)}
     <p class="dx-desc">${esc(d.desc)}</p>
@@ -4685,8 +4697,10 @@ function axesHtml(d) {
 }
 
 function typeCard(d) {
-  const ch = d.chars ? d.chars.join('') : d.name[0];
-  return `<div class="type-card"><span class="tc-ix tl">${esc(ch[0])}</span>${I.typeArt(d.code || d.type)}<span class="tc-nm">${esc(d.name)}</span><span class="tc-code">${esc(ch)}</span><span class="tc-ix br">${esc(ch[0])}</span></div>`;
+  // 札は絵と記号だけにする。タイプ名とひとことは横の文で伝えるので、札には重ねて書かない
+  const ch = d.chars ? d.chars.join('') : '';
+  const ix = `<span class="tc-ix">${ch.split('').map(c => `<i>${esc(c)}</i>`).join('')}</span>`;
+  return `<div class="type-card" aria-hidden="true">${ix.replace('tc-ix', 'tc-ix tl')}${I.typeArt(d.code || d.type)}</div>`;
 }
 /* 16タイプの一覧 */
 /* ホームの「法律の一覧」:決まり方と、全部の法律 */
@@ -4797,7 +4811,7 @@ function vPhone(pub, priv) {
       body = `<div class="panel ph-final"><p class="small" style="color:var(--gold)">閉会 ― 総合成績と首班指名</p><div class="pm-head">${I.chair()}<div><p class="pm-k">今夜の総理大臣</p><h2>${esc(pname(pub, fin[0] && fin[0].id))}さん</h2></div></div>
         <table class="mini-table fin">${fin.map((r, i) => `<tr class="${r.id === S.pid ? 'me' : ''}"><td class="rk">${i + 1}位</td><td class="nm">${pdot(pub, r.id)}${esc(pname(pub, r.id))}${r.id === S.pid ? '<small>あなた</small>' : ''}</td><td class="tp">大富豪${r.tops}回</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>${scenesHtml(pub)}</div>
         <div class="panel ph-diag">${typeCard(d)}<p class="small">今夜のあなたは(総合${d.place}位・${d.pts}点)</p><div class="ty">${esc(d.name)}</div>
-        <div class="dx-code">${d.chars.map(c => `<span>${c}</span>`).join('')}</div><div class="sb">${esc(d.catch)}</div><button class="btn diag-save" data-act="diag-img">結果を画像で保存・送る</button>
+        <div class="sb">${esc(d.catch)}</div><button class="btn diag-save" data-act="diag-img">結果を画像で保存・送る</button>
         ${axesHtml(d)}<p class="ds">${esc(d.desc)}</p>
         <h3>今夜の立ち回り</h3>${d.summary ? `<p class="dx-sum">${esc(d.summary)}</p>` : ''}<div class="dx-an">${d.analysis.map(t => `<div>${esc(t)}</div>`).join('')}</div>
         ${d.moment ? `<div class="mo"><span class="k">決め手になった場面</span>${esc(d.moment)}</div>` : ''}
@@ -5007,19 +5021,58 @@ function diLoadSvg(svg) {
   });
 }
 // 文字を1字ずつ測って折り返す(日本語は単語の区切りがないため)
+/* 日本語を文節(語のまとまり)に分ける。分けられない端末では1字ずつ */
+const PHRASES = new Map();
+function jaPhrases(text) {
+  if (PHRASES.has(text)) return PHRASES.get(text);
+  let units = [...text];
+  try {
+    const seg = new Intl.Segmenter('ja', { granularity: 'word' });
+    const words = [...seg.segment(text)].map(s => s.segment);
+    // 助詞・句読点・かなだけの短い語は、前の語にくっつけて文節にする
+    units = [];
+    let pre = '';
+    words.forEach((s, i) => {
+      const prev = units[units.length - 1];
+      const kana = /^[ぁ-んー、。」』)!?・]+$/.test(s) && s.length <= 3;
+      // 1字の漢字は次の語の頭につける(「逆|張り」→「逆張り」)。最後の1字(「人」など)は前につける
+      if (!kana && [...s].length === 1 && i < words.length - 1 && !/[、。]/.test(s)) { pre += s; return; }
+      s = pre + s; pre = '';
+      if (prev != null && (kana || [...s].length === 1)) units[units.length - 1] += s;
+      else units.push(s);
+    });
+    if (pre) units.push(pre);
+  } catch (e) { /* そのまま */ }
+  PHRASES.set(text, units);
+  return units;
+}
+/* 見出しやひとことの文に、文節の切れ目だけで改行できるよう <wbr> を入れる
+   (Safari は語の区切りを自分で判断しないため。CSS の word-break:keep-all と組で使う) */
+const JW_SEL = 'h1,h2,h3,.big,.eyebrow,.ty,.tc-nm,.zc .nm,.zc .ct,.sb,.lead,.pm-k,.final-wrap .k,.scenes .k,.diag-type,.diag-sub,.dg .sub';
+function jwrap(root) {
+  if (typeof Intl === 'undefined' || !Intl.Segmenter) return;
+  root.querySelectorAll(JW_SEL).forEach(el => {
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const nodes = [];
+    while (tw.nextNode()) if (/[ぁ-んァ-ヶ一-龠]/.test(tw.currentNode.data) && tw.currentNode.data.length > 6) nodes.push(tw.currentNode);
+    nodes.forEach(n => {
+      const units = jaPhrases(n.data); if (units.length < 2) return;
+      const f = document.createDocumentFragment();
+      units.forEach((u, k) => { if (k) f.appendChild(document.createElement('wbr')); f.appendChild(document.createTextNode(u)); });
+      n.replaceWith(f);
+    });
+  });
+}
 function diWrap(ctx, text, w) {
+  // 文節(語のまとまり)ごとに折り返す。分けられない端末では1字ずつ
+  const units = jaPhrases(text);
   const out = []; let line = '';
-  for (const ch of text) {
-    if (ctx.measureText(line + ch).width > w && line) {
-      // 句読点や閉じかっこで行を始めない
-      if ('、。」』)を'.includes(ch)) { line += ch; continue; }
-      out.push(line); line = ch;
-    } else line += ch;
+  for (const u of units) {
+    if (ctx.measureText(line + u).width > w && line) {
+      if (ctx.measureText(u).width > w) { for (const ch of u) { if (ctx.measureText(line + ch).width > w && line) { out.push(line); line = ch; } else line += ch; } continue; }
+      out.push(line); line = u;
+    } else line += u;
   }
   if (line) out.push(line);
-  // 最後の行が1〜2字だけにならないよう、前の行から字を送る
-  const k = out.length - 1;
-  if (k > 0 && [...out[k]].length <= 2) { const pr = [...out[k - 1]]; out[k] = pr.splice(-2).join('') + out[k]; out[k - 1] = pr.join(''); }
   return out;
 }
 function diText(ctx, text, x, y, o) {
@@ -5046,43 +5099,42 @@ async function diagImage(d, who) {
   // 上の見出し
   diText(c, '今夜の本性診断', P, 112, { size: 34, serif: true, weight: 700, color: DI_C.gold2, ls: 6 });
   c.fillStyle = DI_C.gold; c.fillRect(P, 140, W - 2 * P, 3);
-  // タイプの札
+  // タイプの札:画面と同じく、絵と四文字の記号だけ
   const cx = P, cy = 196, cw = 300, ch = 420;
-  c.fillStyle = DI_C.face; c.strokeStyle = '#2b2a27'; c.lineWidth = 3;
+  c.fillStyle = '#f4ecda'; c.strokeStyle = '#2b2a27'; c.lineWidth = 3;
   c.beginPath(); c.roundRect(cx, cy, cw, ch, 22); c.fill(); c.stroke();
   c.strokeStyle = DI_C.shu; c.lineWidth = 2; c.beginPath(); c.roundRect(cx + 14, cy + 14, cw - 28, ch - 28, 12); c.stroke();
   const chars = d.chars.join('');
-  diText(c, chars[0], cx + 30, cy + 66, { size: 38, serif: true, weight: 700, color: DI_C.shu });
-  c.save(); c.translate(cx + cw - 30, cy + ch - 66); c.rotate(Math.PI);
-  diText(c, chars[0], 0, 0, { size: 38, serif: true, weight: 700, color: DI_C.shu }); c.restore();
+  const ixCol = (x, y) => [...chars].forEach((c1, k) => diText(c, c1, x, y + k * 30, { size: 24, serif: true, weight: 700, color: DI_C.shu, align: 'center' }));
+  ixCol(cx + 40, cy + 52);
   const art = (window.ART || {})[d.code];
+  // 絵は札の内枠の下の線に立たせる(人物の胸の切れ目が枠の線にそろう)
+  const aw = cw - 48, ax = cx + 24, ay = cy + ch - 14 - aw;
   if (art) try {
-    // 人物画を丸く切り抜いて置く
     const im = await new Promise((ok, ng) => { const m = new Image(); m.onload = () => ok(m); m.onerror = ng; m.src = art; });
-    c.save(); c.beginPath(); c.arc(cx + 150, cy + 174, 100, 0, Math.PI * 2); c.clip();
-    c.drawImage(im, cx + 50, cy + 74, 200, 200); c.restore();
-    c.strokeStyle = '#2b2a27'; c.lineWidth = 1.5; c.beginPath(); c.arc(cx + 150, cy + 174, 100, 0, Math.PI * 2); c.stroke();
-  } catch (e) { /* 絵が描けない端末では札の文字だけにする */ }
+    // 絵の左右と上の縁は、札の地になじむよう少しずつ薄くする
+    const off = document.createElement('canvas'); off.width = off.height = aw; const o = off.getContext('2d');
+    o.drawImage(im, 0, 0, aw, aw); o.globalCompositeOperation = 'destination-in';
+    const f = aw * 0.08;
+    let g = o.createLinearGradient(0, 0, aw, 0); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(f / aw, '#000'); g.addColorStop(1 - f / aw, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    o.fillStyle = g; o.fillRect(0, 0, aw, aw);
+    g = o.createLinearGradient(0, 0, 0, aw); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(f / aw, '#000'); g.addColorStop(1, '#000');
+    o.fillStyle = g; o.fillRect(0, 0, aw, aw);
+    c.drawImage(off, ax, ay);
+    c.strokeStyle = DI_C.shu; c.lineWidth = 2; c.beginPath(); c.roundRect(cx + 14, cy + 14, cw - 28, ch - 28, 12); c.stroke();
+  } catch (e) { /* 絵が描けない端末では札の記号だけにする */ }
   else try {
-    const css = `<style>*{vector-effect:non-scaling-stroke}.a{fill:${DI_C.shu}}.as{stroke:${DI_C.shu}}.k{fill:#1f1a15;stroke:none}.pp{fill:${DI_C.face}}.g{fill:${DI_C.gold}}.w{fill:${DI_C.face}}.s{fill:${DI_C.ink}}.gs{stroke:${DI_C.gold};stroke-width:5px}.thin{stroke-width:1.4px}</style>`;
+    const css = `<style>*{vector-effect:non-scaling-stroke}.a{fill:${DI_C.shu}}.as{stroke:${DI_C.shu}}.k{fill:#1f1a15;stroke:none}.pp{fill:#f4ecda}.g{fill:${DI_C.gold}}.w{fill:#f4ecda}.s{fill:${DI_C.ink}}.gs{stroke:${DI_C.gold};stroke-width:5px}.thin{stroke-width:1.4px}</style>`;
     const svg = I.type(d.code).replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" color="${DI_C.ink}" `).replace(/stroke-width="2.2"/, 'stroke-width="4.5"').replace(/(<svg[^>]*>)/, `$1${css}`);
-    c.drawImage(await diLoadSvg(svg), cx + 50, cy + 74, 200, 200);
-  } catch (e) { /* 絵が描けない端末では札の文字だけにする */ }
-  diText(c, d.name, cx + cw / 2, cy + 312, { size: d.name.length > 6 ? 26 : 30, serif: true, weight: 700, color: DI_C.ink, align: 'center', ls: 4 });
-  diText(c, chars, cx + cw / 2, cy + 350, { size: 22, serif: true, color: DI_C.shu, align: 'center', ls: 10 });
+    c.drawImage(await diLoadSvg(svg), ax, ay, aw, aw);
+  } catch (e) { /* 絵が描けない端末では札の記号だけにする */ }
   // 右側:名前・タイプ名・ひとこと
   const rx = cx + cw + 56, rw = W - P - rx;
   diText(c, `${who}さんは`, rx, 236, { size: 28, color: DI_C.sub });
   let ts = 76; c.font = `700 ${ts}px ${DI_FONT.serif}`; if ('letterSpacing' in c) c.letterSpacing = '2px';
   while (c.measureText(d.name).width > rw && ts > 40) { ts -= 2; c.font = `700 ${ts}px ${DI_FONT.serif}`; }
   diText(c, d.name, rx, 236 + ts + 22, { size: ts, serif: true, weight: 700, color: DI_C.gold2, ls: 2 });
-  let y = 236 + ts + 22 + 70;
-  d.chars.forEach((ch1, k) => {
-    const bx = rx + k * 70;
-    c.strokeStyle = DI_C.gold; c.lineWidth = 2; c.beginPath(); c.roundRect(bx, y - 44, 56, 56, 6); c.stroke();
-    diText(c, ch1, bx + 28, y - 4, { size: 30, serif: true, weight: 700, color: DI_C.gold2, align: 'center' });
-  });
-  y += 70;
+  let y = 236 + ts + 22 + 76;
   y = diText(c, d.catch, rx, y, { size: 30, weight: 700, w: rw, lh: 46, max: 3 });
   diText(c, `総合${d.place}位・${d.pts}点`, rx, Math.max(y + 64, cy + ch - 6), { size: 28, color: DI_C.sub });
   // 四つの軸
@@ -5170,7 +5222,7 @@ function render() {
   if (html !== lastHtml) {
     const keep = document.activeElement && document.activeElement.id;
     const vals = {}; document.querySelectorAll('input').forEach(i => { vals[i.id] = i.value; });
-    $app.innerHTML = html; lastHtml = html;
+    $app.innerHTML = html; lastHtml = html; jwrap($app);
     document.querySelectorAll('input').forEach(i => { if (vals[i.id] != null) i.value = vals[i.id]; });
     if (keep) { const el = document.getElementById(keep); if (el) el.focus(); }
     centerOrder();
