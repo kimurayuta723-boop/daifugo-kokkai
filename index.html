@@ -1037,6 +1037,24 @@ html,body{overflow-x:clip}
 .ph .fan .card{transition:transform .18s ease,filter .3s ease}
 .ph.waiting .fan .card{filter:brightness(.62) saturate(.75)}
 
+/* 議員の色の印(名前の前の小さな丸)。色だけに意味を持たせず、名前と必ず並べる */
+.pc{display:inline-block;width:.62em;height:.62em;border-radius:50%;background:var(--pc);margin-right:.45em;vertical-align:.06em;flex:none}
+.oc .n .pc{width:.55em;height:.55em;margin-right:.3em}
+.oc.turn .n .pc,.oc.me .n .pc{box-shadow:0 0 0 1.5px rgba(0,0,0,.25)}
+/* 閉会:総合成績と今夜の名場面を横に並べる */
+.final-wrap.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3.2vw;align-items:start}
+.final-wrap.two .final{font-size:1.2em}
+.scenes h3{margin:.5em 0 .7em;font-size:1em;letter-spacing:.12em;color:var(--gold)}
+.scenes .sc{padding:.75em 0 .85em;border-top:1px solid var(--rule);animation:rowin .5s both}
+.scenes .sc .k{font-weight:700;color:var(--gold2);letter-spacing:.06em;margin-bottom:.25em}
+.scenes .sc p{margin:0;line-height:1.75;font-size:.98em}
+.ph .scenes{margin-top:18px}
+.ph .scenes h3{font-size:14px;margin:0 0 6px}
+.ph .scenes .sc{padding:10px 0 12px}
+.ph .scenes .sc .k{font-size:14px}
+.ph .scenes .sc p{font-size:14px;line-height:1.8}
+.ph .scenes .sc{animation:none}
+
 </style>
 <script>
 /* ===== Firebaseの設定 =====
@@ -1448,7 +1466,10 @@ function addPlayer(G, p) {
   if (ex) { ex.name = p.name || ex.name; return true; }
   if (G.players.length >= 7) return false;
   G.joinSeq = (G.joinSeq || 0) + 1;
-  G.players.push({ id: p.id, name: (p.name || '').slice(0, 8) || '名無し', cpu: !!p.cpu, seq: G.joinSeq, persona: p.persona || null });
+  // 議員の色:入った順に、まだ誰も使っていない色を割り当てる(色の中身は画面側で決める)
+  const used = G.players.map(x => x.color);
+  let color = 0; while (used.includes(color)) color++;
+  G.players.push({ id: p.id, name: (p.name || '').slice(0, 8) || '名無し', cpu: !!p.cpu, seq: G.joinSeq, persona: p.persona || null, color });
   return true;
 }
 const CPU_NAMES = ['ハル', 'ナギ', 'ソラ', 'トキ', 'ミオ', 'ユウ', 'ヒナ'];
@@ -1754,16 +1775,16 @@ function actInner(G, pid, a, now) {
       return true;
     }
     case 'next':
-      if (G.phase === 'roundEnd' && isLast(G)) { G.diag = diagnose(G); G.final = standings(G); G.phase = 'diag'; return true; }
+      if (G.phase === 'roundEnd' && isLast(G)) { G.diag = diagnose(G); G.final = standings(G); G.scenes = scenes(G); G.phase = 'diag'; return true; }
       if (G.phase === 'roundEnd') { if (G.cfg.lawsOn) startLawSelection(G, now); else startRound(G, now); return true; }
       if (G.phase === 'enacted') { startRound(G, now); return true; }
       return false;
     case 'finish':
-      if ((G.phase === 'roundEnd' || G.phase === 'enacted') && G.round > 0) { G.diag = diagnose(G); G.final = standings(G); G.phase = 'diag'; return true; }
+      if ((G.phase === 'roundEnd' || G.phase === 'enacted') && G.round > 0) { G.diag = diagnose(G); G.final = standings(G); G.scenes = scenes(G); G.phase = 'diag'; return true; }
       return false;
     case 'again':
       if (G.phase !== 'diag') return false;
-      Object.assign(G, { phase: 'lobby', round: 0, order: null, laws: [], stats: {}, moments: {}, diag: null, final: null, results: null, history: [], points: {}, lawPts: {}, candHist: [], cfgNext: null, streak: null, godComment: null, gHist: [], gOnce: [] });
+      Object.assign(G, { phase: 'lobby', round: 0, order: null, laws: [], stats: {}, moments: {}, diag: null, final: null, results: null, history: [], points: {}, lawPts: {}, candHist: [], cfgNext: null, recap: [], lawLog: [], scenes: null, streak: null, godComment: null, gHist: [], gOnce: [] });
       return true;
     case 'exchange': {
       if (G.phase !== 'exchange') return false;
@@ -2125,6 +2146,13 @@ function endRound(G, now) {
   G.open = null;
   // 大富豪の連続記録
   G.streak = G.streak && G.streak.id === order[0] ? { id: order[0], n: G.streak.n + 1 } : { id: order[0], n: 1 };
+  // 閉会後の「今夜の名場面」のために、回ごとの要点を残す
+  const L0 = rl(G);
+  (G.recap = G.recap || []).push({
+    r: G.round, order: order.slice(), prev: prev ? prev.slice() : null, x2: mul === 2 ? (byLaw ? 'law' : 'last') : null,
+    res: Object.fromEntries(G.results.map(x => [x.id, { t: x.title, pts: x.pts, law: x.adj.reduce((a, y) => a + y.d, 0) + (byLaw ? POINTS[x.title] : 0), keys: x.adj.map(y => y.key).concat(byLaw ? ['double'] : []) }])),
+    revs: L0.revs.slice(), ochi: L0.ochi || null, fouls: L0.fouls.slice(), kaisan: L0.kaisan || null, hand: Object.assign({}, L0.handRk || {}),
+  });
   G.comment = commentary(G, order, prev);
   G.godComment = godComment(G, order);
   G.order = order;
@@ -2138,6 +2166,96 @@ function standings(G) {
   const pts = G.points || {};
   return G.players.map(p => ({ id: p.id, pts: pts[p.id] || 0, tops: st(G, p.id).tops, avg: st(G, p.id).rounds ? st(G, p.id).rankSum / st(G, p.id).rounds : 9 }))
     .sort((a, b) => b.pts - a.pts || b.tops - a.tops || a.avg - b.avg);
+}
+/* ---------- 今夜の名場面:勝敗にいちばん効いた場面を、最大3つ選ぶ ----------
+   「その回がなかったら順位が入れ替わっていたか」を数えて、効いた度合いの大きい順に並べる */
+function scenes(G) {
+  const RC = G.recap || [], fin = G.final || standings(G), n = fin.length;
+  if (!RC.length || n < 2) return [];
+  const P = id => (G.points || {})[id] || 0, nm = id => pName(G, id) + 'さん';
+  const g = (rec, id) => rec.res[id] ? rec.res[id].pts : 0, t = (rec, id) => rec.res[id] ? rec.res[id].t : '';
+  // 階級の言い方。都落ち・反則で落ちたときは、その理由も添える(同じ出来事を別の場面で二度言わないよう、言ったものは控える)
+  const told = new Set();
+  const tt = (rec, id) => { if (rec.ochi === id) { told.add(rec.r + ':' + id); return '都落ちで大貧民'; } if (rec.fouls.includes(id)) { told.add(rec.r + ':' + id); return '反則で最下位'; } return t(rec, id); };
+  const f1 = fin[0].id, f2 = fin[1].id, fl = fin[n - 1].id, sl = fin[n - 2].id;
+  const out = [], add = (kind, score, label, text) => out.push({ kind, score, label, text });
+  const x2txt = rec => rec.x2 === 'last' ? '最終回の二倍がかかって、' : rec.x2 === 'law' ? '倍点法の二倍がかかって、' : '';
+  // 一 総理を決めた一回
+  const gap = P(f1) - P(f2);
+  if (gap === 0) {
+    const by = fin[0].tops !== fin[1].tops ? `大富豪になった回数(${fin[0].tops}回と${fin[1].tops}回)` : '平均の順位';
+    add('tie', 10, '同点の首班指名', pick(G, [
+      `${nm(f1)}と${nm(f2)}は、ともに${P(f1)}点。${by}の差で、総理の椅子は${nm(f1)}のものになりました。${nm(f2)}は、得点では負けていません。`,
+      `得点は${P(f1)}点で並びました。決め手は${by}。${nm(f2)}にとっては、紙一重の夜でした。`]));
+  } else {
+    let best = null;
+    RC.forEach(rec => { const d = g(rec, f1) - g(rec, f2); if (!best || d > best.d) best = { rec, d }; });
+    if (best && best.d > 0) {
+      const rec = best.rec, head = `第${rec.r}回、${nm(f1)}は${tt(rec, f1)}、${nm(f2)}は${tt(rec, f2)}。${x2txt(rec)}この回だけで${best.d}点の差がつきました。`;
+      if (best.d * 2 < gap) { /* 大差の逃げ切りで、一回の差が小さいときは名場面にしない */ }
+      else if (best.d > gap) add('decider', 10, '総理を決めた一回', head + pick(G, [`最後の差は${gap}点。この回がなければ、総理は${nm(f2)}でした。`, `最後は${gap}点差でしたから、この一回がそのまま首班指名になりました。${nm(f2)}は、この回を思い出して眠れないかもしれません。`]));
+      else if (best.d === gap) add('decider', 9, '総理を決めた一回', head + `最後の差もちょうど${gap}点。この回が、そのまま総理の椅子になりました。`);
+      else add('decider', 6, '流れを決めた一回', head + `ここで流れをつかみ、最後は${gap}点差で逃げ切りました。`);
+    }
+  }
+  // 二 最下位の決め手
+  const gapL = P(sl) - P(fl);
+  if (fl !== f1) {
+    let worst = null;
+    RC.forEach(rec => { const e = g(rec, sl) - g(rec, fl); if (!worst || e > worst.e) worst = { rec, e }; });
+    if (gapL === 0) add('tieL', 8, '最下位の決め手', `${nm(fl)}と${nm(sl)}は同じ${P(fl)}点。大富豪の回数と順位の差で、最下位は${nm(fl)}になりました。ほんのわずかな差です。`);
+    else if (worst && worst.e > 0) {
+      const rec = worst.rec, head = `第${rec.r}回、${nm(fl)}は${tt(rec, fl)}、最下位を争った${nm(sl)}は${tt(rec, sl)}。`;
+      if (worst.e > gapL) add('loser', 8, '最下位の決め手', head + pick(G, [`最後の差は${gapL}点。この回さえなければ、最下位は${nm(sl)}でした。`, `ここで${worst.e}点離されたのが響きました。最後の差は${gapL}点、${nm(sl)}は胸をなで下ろしています。`]));
+      else add('loser', 5, '最下位の決め手', head + `ここで${worst.e}点離され、そのまま閉会を迎えました。`);
+    }
+  }
+  // 三 勝敗を分けた法律(法律で上乗せされた点がなければ、総理や最下位が入れ替わっていたか)
+  const lawGain = id => RC.reduce((a, rec) => a + (rec.res[id] ? rec.res[id].law : 0), 0);
+  const lawKeys = id => [...new Set(RC.flatMap(rec => rec.res[id] && rec.res[id].law ? rec.res[id].keys : []))];
+  const lawNames = ks => ks.map(k => `「${LAWS[k].name()}」`).join('');
+  const lg1 = lawGain(f1);
+  if (lg1 > 0 && P(f1) - lg1 < P(f2)) {
+    const ks = lawKeys(f1), self = (G.lawLog || []).some(x => ks.includes(x.key) && x.votes[f1] === x.key);
+    add('law', 9, '勝敗を分けた法律', `${nm(f1)}が法律で得た点は、合わせて${lg1}点(${lawNames(ks)})。これがなければ、総理は${nm(f2)}でした。${self ? 'しかも、その法案に賛成票を入れたのは本人です。立法の力を、いちばん上手に使いました。' : '議会の決めたことが、首班指名まで左右しました。'}`);
+  }
+  const lgS = lawGain(sl);
+  if (fl !== f1 && lgS > 0 && P(sl) - lgS < P(fl)) add('lawS', 7, '法律に救われた', `${nm(sl)}は${lawNames(lawKeys(sl))}で${lgS}点を得ていました。これがなければ最下位は${nm(sl)}でした。法律は、弱い者の味方です。`);
+  // 四 一回ごとの出来事
+  RC.forEach(rec => {
+    const mul = rec.x2 ? 2 : 1;
+    if (rec.ochi && !told.has(rec.r + ':' + rec.ochi)) {
+      // 都落ちした回は誰かが先に上がっているので、取り戻せたのは「せめて富豪」まで
+      const v = rec.ochi, lost = POINTS['富豪'] * mul - g(rec, v);
+      if (v !== f1 && P(v) + lost > P(f1)) add('ochi', 9, '痛恨の都落ち', `第${rec.r}回、大富豪だった${nm(v)}は都落ちで大貧民に。せめて富豪で終えていれば、総理は${nm(v)}でした。王座は、守るほうが難しいものです。`);
+      else if (v === fl) add('ochi', 7, '痛恨の都落ち', `第${rec.r}回、大富豪だった${nm(v)}が都落ちで大貧民に。今夜の最下位は、ここから始まりました。`);
+      else add('ochi', 4, '都落ち', `第${rec.r}回、${nm(v)}は大富豪の座から一気に大貧民へ。議場がいちばんざわついた瞬間です。`);
+    }
+    rec.revs.forEach(x => {
+      const pos = rec.order.indexOf(x), hr = rec.hand[x], y = rec.prev && rec.prev[0];
+      if (pos === 0) add('rev', x === f1 ? 8 : 6, '革命からの大富豪', `第${rec.r}回、${nm(x)}が革命を起こし、そのまま大富豪に。${hr != null && hr >= n - 2 ? '配られた手札は、下から数えたほうが早い弱さでした。' : ''}${x === f1 ? 'この革命が、総理への道を開きました。' : ''}`);
+      else if (y && y !== x && rec.order.indexOf(y) >= n - 2) add('rev', 6, '革命の巻き添え', `第${rec.r}回、${nm(x)}の革命で、前の大富豪の${nm(y)}は${t(rec, y)}に。強い札ほど、革命の前では無力です。`);
+    });
+    rec.fouls.filter(f => !told.has(rec.r + ':' + f)).forEach(f => add('foul', f === fl ? 8 : 5, '反則の代償', `第${rec.r}回、${nm(f)}はジョーカーで上がろうとして反則。最下位になりました。${f === fl ? 'この一手が、今夜の最下位を決めました。' : 'ジョーカーは、最後まで持っていてはいけない札でした。'}`));
+    if (rec.kaisan) {
+      const k = rec.kaisan, tk = t(rec, k);
+      if (tk === '大富豪' || tk === '富豪') add('kaisan', 7, '解散の賭け', `第${rec.r}回、平民の${nm(k)}が解散総選挙に打って出て、配り直しの結果は${tk}。賭けは当たりました。`);
+      else if (tk === '大貧民' || tk === '貧民') add('kaisan', 7, '解散の賭け', `第${rec.r}回、平民の${nm(k)}が解散総選挙に打って出て、結果は${tk}。民意は厳しいものでした。`);
+      else add('kaisan', 4, '解散の賭け', `第${rec.r}回、${nm(k)}が解散総選挙に打って出ましたが、結果は平民のまま。議場を騒がせただけで終わりました。`);
+    }
+    if (rec.prev) rec.order.slice(0, 1).forEach(id => {
+      if (rec.prev.indexOf(id) === n - 1) add('climb', id === f1 ? 8 : 6, '大貧民からの返り咲き', `第${rec.r}回、前の回は大貧民だった${nm(id)}が、大富豪に返り咲きました。${id === f1 ? 'ここから総理への道が始まりました。' : ''}`);
+    });
+  });
+  // 五 一晩を通した記録
+  if (RC.length >= 2 && fin[0].tops === RC.length) add('sweep', 8, '完全制覇', `${nm(f1)}は全${RC.length}回すべてで大富豪。議場に対抗勢力はありませんでした。`);
+  else if (RC.length >= 2 && fin[0].tops === 0) add('notop', 7, '大富豪なき総理', `${nm(f1)}は一度も大富豪にならないまま総理に。派手さより、積み重ねの勝利です。`);
+  if (n >= 5 && RC.length >= 3) G.players.forEach(p => { if (RC.every(rec => t(rec, p.id) === '平民')) add('mid', 5, '中道一筋', `${nm(p.id)}は全${RC.length}回すべて平民。どの派閥にも寄らず、議席を守り抜きました。`); });
+  // 効いた度合いの大きい順に。同じ種類の場面は一つまで
+  const seen = new Set();
+  return out.map((x, i) => Object.assign(x, { i })).sort((a, b) => b.score - a.score || a.i - b.i)
+    .filter(x => { const k = x.kind === 'tie' ? 'decider' : x.kind === 'tieL' ? 'loser' : x.kind; if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, 3).map(({ label, text, kind }) => ({ label, text, kind }));
 }
 function pick(G, arr) { return arr[Math.floor(R(G) * arr.length)]; }
 const pickR = pick;
@@ -2507,6 +2625,7 @@ function tally(G, now) {
 }
 function enact(G, win) {
   const v = G.vote; v.result = win;
+  (G.lawLog = G.lawLog || []).push({ r: G.round, key: win, votes: Object.assign({}, v.votes || {}), marked: v.marked || null });
   const law = { key: win, param: null, id: ++G.lawSeq };
   let expired = null;
   G.laws.push(law);
@@ -2855,7 +2974,7 @@ function pubView(G, now) {
   return {
     code: G.code, mode: G.mode, phase: G.phase, round: G.round, last: isLast(G), ver: G.ver, now: now || Date.now(),
     players: G.players.map(p => ({
-      id: p.id, name: p.name, cpu: p.cpu, title: titleOf(G, p.id),
+      id: p.id, name: p.name, cpu: p.cpu, color: p.color || 0, title: titleOf(G, p.id),
       persona: p.cpu && p.persona && PERSONAS[p.persona] ? { label: PERSONAS[p.persona].label, desc: PERSONAS[p.persona].desc } : null,
       count: G.hands[p.id] ? G.hands[p.id].length : 0,
       out: G.finished.includes(p.id) ? G.finished.indexOf(p.id) + 1 : (G.ochi === p.id ? -1 : (G.fouls || []).includes(p.id) ? -2 : 0),
@@ -2875,7 +2994,7 @@ function pubView(G, now) {
       votes: G.vote.result ? G.vote.votes : null,
     } : null,
     results: G.results, order: G.order, titles: TITLES[n] || [],
-    diag: G.diag, final: G.final || null, points: G.points || {}, comment: G.comment || null, godComment: G.godComment || null, cfgNext: G.cfgNext || null, brief: G.brief || 0, streak: G.streak || null, clears: G.clears, leader: (G.players.filter(p => !p.cpu).sort((a, b) => (a.seq || 0) - (b.seq || 0))[0] || {}).id || null,   // 議席を入れ替えても、主催は最初に入った人のまま
+    diag: G.diag, final: G.final || null, scenes: G.scenes || null, points: G.points || {}, comment: G.comment || null, godComment: G.godComment || null, cfgNext: G.cfgNext || null, brief: G.brief || 0, streak: G.streak || null, clears: G.clears, leader: (G.players.filter(p => !p.cpu).sort((a, b) => (a.seq || 0) - (b.seq || 0))[0] || {}).id || null,   // 議席を入れ替えても、主催は最初に入った人のまま
     lawInfo: Object.fromEntries(LAW_KEYS.map(k => [k, { name: LAWS[k].name(), text: LAWS[k].text(), side: LAWS[k].side || 0, mid: !!LAWS[k].mid }])),
     kaisan: kaisanHolder(G),   // 解散の権利を持つ人(解散総選挙法があるときだけ)
   };
@@ -4102,6 +4221,11 @@ function rulesNextText(pub) {
   const on = Object.keys(nx).filter(k => nx[k]).map(nm), off = Object.keys(nx).filter(k => !nx[k]).map(nm);
   return `次の回から:${on.length ? on.join('・') + 'を入れる' : ''}${on.length && off.length ? '、' : ''}${off.length ? off.join('・') + 'を外す' : ''}`;
 }
+/* 議員の色:入った順に自動で割り当てる。地の臙脂と金の強調を邪魔しない、くすんだ伝統色から選ぶ
+   (朱・金は使わない。隣り合う番号ほど色相が離れるように並べてある) */
+const PCOL = ['#7f9cc9', '#a7bb6c', '#a891c9', '#d6915a', '#7fb7a5', '#d9a3a6', '#b9b3a6'];
+const pcol = p => PCOL[((p && p.color) || 0) % PCOL.length];
+const pdot = (pub, id) => { const p = typeof id === 'object' ? id : pub.players.find(x => x.id === id); return `<i class="pc" style="--pc:${pcol(p)}" aria-hidden="true"></i>`; };
 function cfgSummary(c) {
   const off = E.RULES.filter(r => !c[r.key]).map(r => r.name);
   const loc = E.LOCAL_RULES.filter(r => c[r.key]).map(r => r.name);
@@ -4130,7 +4254,7 @@ function vTv(pub) {
     const x = 50 + RX * Math.cos(ang(i)), y = 50 + RY * Math.sin(ang(i));
     return `<div class="tv-p seat ${pub.turn === p.id ? 'turn' : ''} ${p.out ? 'out' : ''} ${lhit ? 'lhit' : ''}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">
       <span class="sno">議席${i + 1}</span>${pub.next === p.id && pub.turn !== p.id ? '<span class="nxb">次</span>' : ''}
-      <div class="sh"><span class="nm">${esc(p.name)}</span><span class="pt">${pts[p.id] || 0}<small>点</small></span></div>
+      <div class="sh"><span class="nm">${pdot(pub, p)}${esc(p.name)}</span><span class="pt">${pts[p.id] || 0}<small>点</small></span></div>
       <div class="r2"><span class="tt">${rankTag(p.title)}</span>${p.out ? `<span class="done">${p.out > 0 ? p.out + '抜け' : p.out === -1 ? '都落ち' : '反則'}</span>` : `<span class="hold">${backsHtml(p.count, 6)}<span class="ct">${p.count}<small>枚</small></span></span>`}</div>
       <div class="st">${st || '&nbsp;'}</div></div>`;
   }).join('');
@@ -4171,7 +4295,7 @@ function vTvLobby(pub) {
   if (S.showCfg) return `<div class="sheet full"><main class="sheet-main"><div class="eyebrow">開会前の取り決め</div><div class="big" style="font-size:2em;margin-bottom:.2em">ルールと法律の設定</div>${cfgHtml(pub)}
     <div class="actions"><button class="btn main" data-act="cfg-close">決めた</button><button class="btn" data-act="cfg-reset">初めの設定に戻す</button><span class="sub" style="font-size:1.1em">ルールの説明は、スマホの設定画面で読めます。</span></div></main></div>`;
   const url = baseUrl() + '?room=' + pub.code + (LOCAL ? '&local=1' : '');
-  const list = pub.players.map(p => `<div class="${p.cpu ? 'cpu' : ''}">${esc(p.name)}${p.persona ? `<small class="pers" title="${esc(p.persona.desc)}">${esc(p.persona.label)}</small>` : ''}</div>`).join('') || '<div class="sub">まだ誰もいません</div>';
+  const list = pub.players.map(p => `<div class="${p.cpu ? 'cpu' : ''}">${pdot(pub, p)}${esc(p.name)}${p.persona ? `<small class="pers" title="${esc(p.persona.desc)}">${esc(p.persona.label)}</small>` : ''}</div>`).join('') || '<div class="sub">まだ誰もいません</div>';
   return `<div class="sheet"><main class="sheet-main lobby">
     <div class="lobby-top"><div>${logo()}<div class="eyebrow" style="margin-top:2.2em">議場の番号</div><div class="codebox">${esc(pub.code)}</div>
     <div class="url">${esc(url)}</div></div><div class="qrbox">${QR.svg(url, '#1f1a15', '#f4ecda')}<span>スマホのカメラで読み取ると参加できます</span></div></div>
@@ -4195,7 +4319,7 @@ function standingHtml(pub) {
   return `<div class="standing"><div class="sh">総合順位<small>${pub.last ? '最終' : `第${pub.round}回まで${pub.cfg.rounds ? `・残り${pub.cfg.rounds - pub.round}回` : ''}`}</small></div><ol>${items}</ol></div>`;
 }
 function resultsTable(pub) {
-  return `<table class="rtable ${pub.results.length >= 6 ? 'many' : ''} ${pub.results.length >= 6 && pub.round >= 2 ? 'tight' : ''}">${pub.results.map((r, i) => `<tr style="animation-delay:${i * 0.12}s"><td class="pos">${i + 1}</td><td class="ttl">${rankTag(r.title)}</td><td>${esc(pname(pub, r.id))}</td><td class="chg">${moveMark(r, i)}</td><td class="pt">+${r.pts}点${(r.adj || []).map(a => `<small class="adj">${esc(a.name)}+${a.d}</small>`).join('')}</td><td class="tot">計 ${r.total}点</td></tr>`).join('')}</table>`;
+  return `<table class="rtable ${pub.results.length >= 6 ? 'many' : ''} ${pub.results.length >= 6 && pub.round >= 2 ? 'tight' : ''}">${pub.results.map((r, i) => `<tr style="animation-delay:${i * 0.12}s"><td class="pos">${i + 1}</td><td class="ttl">${rankTag(r.title)}</td><td>${pdot(pub, r.id)}${esc(pname(pub, r.id))}</td><td class="chg">${moveMark(r, i)}</td><td class="pt">+${r.pts}点${(r.adj || []).map(a => `<small class="adj">${esc(a.name)}+${a.d}</small>`).join('')}</td><td class="tot">計 ${r.total}点</td></tr>`).join('')}</table>`;
 }
 function billHtml(pub, key, i, extra) {
   const L = pub.lawInfo[key];
@@ -4248,12 +4372,18 @@ function vTvEnacted(pub) {
     <div class="bills done" style="--n:${v.options.length}">${cards}</div>
     <p class="sub" style="margin-top:1.4em">${v.marked ? (v.result === v.marked ? '大富豪の重要法案が通りました。' : `大富豪の重要法案「${esc(pub.lawInfo[v.marked].name)}」は否決されました。`) : ''}${v.tie ? (v.tieBy ? `同数のため、大貧民の${esc(pname(pub, v.tieBy))}さんの票で決まりました。` : '同数のため、くじで決まりました。') : ''}${v.expired ? `法律は${E.KANJI[pub.cfg.maxLaws - 1]}つまでのため、「${esc(v.expired)}」は失効しました。` : ''}${v.quip ? `<br><b class="quip">${esc(v.quip)}</b>` : ''}${['strong', 'ban', 'fav'].includes(v.result) ? '数字やマークは、次の回のカード交換のあとに大富豪が決めます。' : ''}</p>${exchangePlan(pub)}`;
 }
+/* 今夜の名場面(首班指名と同じ画面に出す) */
+function scenesHtml(pub) {
+  const sc = pub.scenes || [];
+  if (!sc.length) return '';
+  return `<div class="scenes"><h3>今夜の名場面</h3>${sc.map((x, i) => `<div class="sc" style="animation-delay:${0.6 + i * 0.5}s"><div class="k">${esc(x.label)}</div><p>${esc(x.text)}</p></div>`).join('')}</div>`;
+}
 function vTvDiag(pub) {
   const n = pub.players.length, step = S.diagStep;
   if (step === 0) {
     const fin = pub.final || [];
     return `<div class="eyebrow">閉会 ― 総合成績と首班指名</div><div class="big">今夜の総理大臣は${esc(pname(pub, fin[0] && fin[0].id))}さん</div>
-      <table class="final">${fin.map((r, i) => `<tr style="animation:rowin .5s ${i * 0.15}s both"><td class="crown">${i === 0 ? I.rank('大富豪') : ''}</td><td>${i + 1}位</td><td>${esc(pname(pub, r.id))}</td><td class="sub">大富豪 ${r.tops}回</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>`;
+      <div class="final-wrap ${(pub.scenes || []).length ? 'two' : ''}"><table class="final">${fin.map((r, i) => `<tr style="animation:rowin .5s ${i * 0.15}s both"><td class="crown">${i === 0 ? I.rank('大富豪') : ''}</td><td>${i + 1}位</td><td>${pdot(pub, r.id)}${esc(pname(pub, r.id))}</td><td class="sub">大富豪 ${r.tops}回</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>${scenesHtml(pub)}</div>`;
   }
   if (step > n) {
     return `<div class="eyebrow">今夜の本性診断</div><div class="big">全員の結果</div><div class="diag-grid">${pub.players.map(p => {
@@ -4330,7 +4460,7 @@ function vPhone(pub, priv) {
   if (!m) return `<div class="entry"><div class="entry-head">${logo()}</div><h2 class="entry-h">議場 ${esc(pub.code)}</h2><p class="lead">${pub.phase === 'lobby' ? '参加の受付を待っています…' : 'この議場ではもう本会議が始まっています。'}</p></div>`;
   if (S.showTypes) return vTypes(pub);
   // 上段:回数と操作ボタン/下段:自分の名前・肩書・持ち点。1行に詰めると狭い画面で名前とボタンが重なるため2段に分ける
-  const top = `<div class="ph-top"><div class="r1"><span class="rnd">${pub.round ? (pub.last ? '最終回' : `第${pub.round}回${pub.cfg.rounds ? '/' + pub.cfg.rounds : ''}`) : `議場 ${esc(pub.code)}`}</span><span class="rd"><button class="iconbtn" data-act="home-ask">ホーム</button><button class="iconbtn" data-act="sound">${SFX.isMuted() ? '音 切' : '音 入'}</button>${S.isHost && pub.mode === 'phone' ? `<button class="iconbtn" data-act="bgm" ${SFX.isMuted() ? 'disabled' : ''}>${SFX.bgmOn() ? 'BGM 入' : 'BGM 切'}</button>` : ''}</span></div><div class="me"><span class="nm">${esc(m.name)}</span>${m.title ? rankTag(m.title) : ''}${pub.round ? `<span class="mypt">${(pub.points || {})[m.id] || 0}点</span>` : ''}</div></div>`;
+  const top = `<div class="ph-top"><div class="r1"><span class="rnd">${pub.round ? (pub.last ? '最終回' : `第${pub.round}回${pub.cfg.rounds ? '/' + pub.cfg.rounds : ''}`) : `議場 ${esc(pub.code)}`}</span><span class="rd"><button class="iconbtn" data-act="home-ask">ホーム</button><button class="iconbtn" data-act="sound">${SFX.isMuted() ? '音 切' : '音 入'}</button>${S.isHost && pub.mode === 'phone' ? `<button class="iconbtn" data-act="bgm" ${SFX.isMuted() ? 'disabled' : ''}>${SFX.bgmOn() ? 'BGM 入' : 'BGM 切'}</button>` : ''}</span></div><div class="me"><span class="nm">${pdot(pub, m)}${esc(m.name)}</span>${m.title ? rankTag(m.title) : ''}${pub.round ? `<span class="mypt">${(pub.points || {})[m.id] || 0}点</span>` : ''}</div></div>`;
   let body = '', bar = '', dock = '';
   const isLeader = pub.leader === S.pid;
   const ctl = isLeader ? controls(pub, true) : '';
@@ -4343,7 +4473,7 @@ function vPhone(pub, priv) {
     case 'lobby': {
       const joinUrl = baseUrl() + '?room=' + pub.code + (LOCAL ? '&local=1' : '');
       body = `<div class="panel">${S.isHost ? `<div class="qrbox phq">${QR.svg(joinUrl, '#1f1a15', '#f4ecda')}</div>` : heroFan()}<h2>議場 ${esc(pub.code)}</h2><p>${S.isHost ? 'QRコードを読み取るか、「議場に入る」でこの4文字を入れて参加します。' : 'みんながそろうまで待ちます。'}</p>
-        <table class="mini-table">${pub.players.map(p => `<tr><td>${esc(p.name)}</td><td>${p.cpu ? (p.persona ? esc(p.persona.label) : '') : p.id === S.pid ? 'あなた' : ''}</td></tr>`).join('')}</table></div>`;
+        <table class="mini-table">${pub.players.map(p => `<tr><td>${pdot(pub, p)}${esc(p.name)}</td><td>${p.cpu ? (p.persona ? esc(p.persona.label) : '') : p.id === S.pid ? 'あなた' : ''}</td></tr>`).join('')}</table></div>`;
       if (isLeader && S.showCfg) { body = `<div class="panel"><h2>ルールと法律の設定</h2>${cfgHtml(pub)}</div>`; bar = '<div class="ph-bar one"><button class="btn main" data-act="cfg-close">決めた</button></div>'; break; }
       body += `<p class="ph-note" style="margin-top:12px">${esc(cfgSummary(pub.cfg))}</p>`;
       if (isLeader) bar = `<div class="ph-bar lobbybar">${ctl}<button class="btn" data-act="cfg-open">ルールと法律の設定</button></div>`;
@@ -4388,7 +4518,7 @@ function vPhone(pub, priv) {
       // 首班指名:総合順位と今夜の総理大臣(テレビがないスマホだけの遊び方でも、ここで最終順位を確かめられる)
       const fin = pub.final || [];
       body = `<div class="panel ph-final"><p class="small" style="color:var(--gold)">閉会 ― 総合成績と首班指名</p><p class="pm-k">今夜の総理大臣</p><h2>${esc(pname(pub, fin[0] && fin[0].id))}さん</h2>
-        <table class="mini-table fin">${fin.map((r, i) => `<tr class="${r.id === S.pid ? 'me' : ''}"><td class="rk">${i + 1}位</td><td class="nm">${esc(pname(pub, r.id))}${r.id === S.pid ? '<small>あなた</small>' : ''}</td><td class="tp">大富豪${r.tops}回</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table></div>
+        <table class="mini-table fin">${fin.map((r, i) => `<tr class="${r.id === S.pid ? 'me' : ''}"><td class="rk">${i + 1}位</td><td class="nm">${pdot(pub, r.id)}${esc(pname(pub, r.id))}${r.id === S.pid ? '<small>あなた</small>' : ''}</td><td class="tp">大富豪${r.tops}回</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>${scenesHtml(pub)}</div>
         <div class="panel ph-diag">${typeCard(d)}<p class="small">今夜のあなたは(総合${d.place}位・${d.pts}点)</p><div class="ty">${esc(d.name)}</div>
         <div class="dx-code">${d.chars.map(c => `<span>${c}</span>`).join('')}</div><div class="sb">${esc(d.catch)}</div><button class="btn diag-save" data-act="diag-img">結果を画像で保存・送る</button>
         ${axesHtml(d)}<p class="ds">${esc(d.desc)}</p>
@@ -4518,7 +4648,7 @@ function phPlay(pub, priv, m) {
   const half = Math.floor(n / 2);
   const ordered = Array.from({ length: n }, (_, k) => pub.players[((ci + d * (k - half)) % n + n) % n]);
   const pts = pub.points || {};
-  const plist = `<div class="ph-order" aria-label="手番の順"><div class="track" data-turn="${esc(pub.turn || '')}">${ordered.map((p, k) => `${k ? '<span class="ar" aria-hidden="true">›</span>' : ''}<div class="oc ${pub.turn === p.id ? 'turn' : ''} ${p.out ? 'out' : ''} ${p.id === S.pid ? 'me' : ''}"><span class="n">${p.id === S.pid ? 'あなた' : esc(p.name)}</span><span class="s"><span class="sv">${p.out > 0 ? p.out + '抜け' : p.out === -1 ? '都落ち' : p.out === -2 ? '反則' : p.passed ? 'パス' : p.count + '枚'}</span><b>${pts[p.id] || 0}点</b></span></div>`).join('')}</div></div>`;
+  const plist = `<div class="ph-order" aria-label="手番の順"><div class="track" data-turn="${esc(pub.turn || '')}">${ordered.map((p, k) => `${k ? '<span class="ar" aria-hidden="true">›</span>' : ''}<div class="oc ${pub.turn === p.id ? 'turn' : ''} ${p.out ? 'out' : ''} ${p.id === S.pid ? 'me' : ''}"><span class="n">${pdot(pub, p)}${p.id === S.pid ? 'あなた' : esc(p.name)}</span><span class="s"><span class="sv">${p.out > 0 ? p.out + '抜け' : p.out === -1 ? '都落ち' : p.out === -2 ? '反則' : p.passed ? 'パス' : p.count + '枚'}</span><b>${pts[p.id] || 0}点</b></span></div>`).join('')}</div></div>`;
   const body = `<div class="ph-table">${pileHtml(pub, 'min(11vw,52px)')}${finfo}</div>${plist}${openHandHtml(pub)}${pub.cfg.lawsOn ? lawBar(pub) : ''}
 `;
   // 状況の一文と手札は下のボタンと一つの帯にまとめ、画面が短くてもボタンの下に隠れないようにする
