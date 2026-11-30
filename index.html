@@ -1026,6 +1026,7 @@ html,body{overflow-x:clip}
 /* 可決後の画面:法律の本文は右の現行法の欄に出るので、カードでは省いて文字を縮めずに済むようにする */
 .bills.done .bill .tx{display:none}
 .mini-table .tot{margin-left:.8em;font-size:.82em;color:var(--sub)}
+.ph .rules-next.top{margin:0 0 10px;padding:8px 12px;border:1px solid var(--gold);border-radius:8px;font-size:13.5px}
 
 </style>
 <script>
@@ -4391,7 +4392,7 @@ function vPhone(pub, priv) {
     }
     default: { const r = phPlay(pub, priv, m); body = r.body; bar = r.bar; dock = r.dock || ''; }
   }
-  if (RULES_PHASES.includes(pub.phase) && pub.cfgNext) body += `<p class="rules-next">${esc(rulesNextText(pub))}</p>`;
+  if (RULES_PHASES.includes(pub.phase) && pub.cfgNext) body = `<p class="rules-next top">${esc(rulesNextText(pub))}</p>` + body;
   return `<div class="ph ph-${pub.phase}">${top}<div class="ph-body">${body}</div>${dock ? `<div class="ph-dock">${dock}${bar}</div>` : bar}</div>`;
 }
 function optHtml(pub, k, on, ro, marked) {
@@ -4801,6 +4802,8 @@ function fxCheck(prev, pub) {
   const ph = (p, q) => prev.phase === p && pub.phase !== p;
   // 開会
   if (pub.phase === 'lobby' || pub.phase === 'brief') S.orderShown = 0;
+  // 場面が進んだら「ルールを変える」の画面は閉じる(テレビで採決の画面が隠れたり、次の回の終わりに勝手に開いたりしないように)
+  if (pub.phase !== prev.phase) S.showRules = false;
   if (prev.phase === 'lobby' && pub.phase === 'brief') { if (big) SFX.play('knock3'); }
   else if (prev.phase === 'brief' && pub.phase !== 'brief') {
     if (big) queueFx(() => { fx('curtain', `<div class="fx-title">${I.gavel()}<small>${APP_NAME}</small><b>開会</b></div>`, 4200); SFX.play('opening'); });
@@ -5002,7 +5005,7 @@ document.addEventListener('click', async ev => {
     case 'bgm': SFX.setBgm(!SFX.bgmOn()); render(); soundButton(); break;
     case 'fullscreen': toggleFullscreen(); break;
     case 'cfg-open': S.showCfg = true; render(); break;
-    case 'rules-open': S.showRules = true; render(); break;
+    case 'rules-open': S.showRules = true; document.querySelectorAll('.fx-confetti,.fx-crown').forEach(x => x.remove()); render(); break;
     case 'rules-close': S.showRules = false; render(); break;
     case 'rules-undo': send({ t: 'rulesNext', cfg: S.pub.cfg }); break;
     case 'diag-img': saveDiagImage(); break;
