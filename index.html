@@ -285,20 +285,23 @@ input{font:inherit;letter-spacing:inherit;color:inherit;background:transparent}
 .ph-table .info b{color:var(--fg)}
 .ph-table .chips{display:flex;margin-top:6px;gap:4px}
 .ph-table .chip{font-size:11.5px;padding:.05em .7em}
-/* 場の枠:手札の帯の上に空いた高さを使い切る。高さが足りるときは、札を中央に大きく出し、説明をその下に置く */
+/* 場の枠:手札の帯の上に空いた高さを使い切る。高さが足りるときは、札を中央に大きく出し、説明をその下に置く。
+   状態の札(革命中・縛り・ルール早見など)は枠の下の段に横一列で並べ、多いときは折り返す */
+.ph-table .cheat-open{grid-column:1/-1;margin:2px 0 0 10px}
 .ph-stage{flex:1 1 auto;display:flex;flex-direction:column}
 .ph-stage-in{flex:1;display:flex;flex-direction:column}
-/* 高さを測る枠は絶対配置にする(伸びた高さが決まってから中身を組むため。flexで伸ばしただけでは高さの条件が効かない) */
+/* 高さを測る枠は絶対配置にする(伸びた高さが決まってから中身を組むため。flexで伸ばしただけでは高さの条件が効かない)。
+   中身の高さ(--info-h・--chips-h)は app.js の fitStage で測る */
 @supports (container-type:size){
   .ph-stage{position:relative;min-height:112px}
   .ph-stage-in{position:absolute;inset:0;container-type:size}
-  .ph-stage .ph-table{flex:1}
-  .ph-stage .ph-table .pile{--cw:clamp(48px,calc((100cqh - 30px)/1.6),68px) !important;width:min(54vw,240px)}
+  .ph-stage .ph-table{flex:1;align-content:center}
+  .ph-stage .ph-table .pile{--cw:clamp(44px,calc((100cqh - var(--chips-h,0px) - 34px)/1.6),68px) !important;width:min(54vw,240px)}
   @container (min-height:210px){
-    .ph-stage .ph-table{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;justify-items:center;padding:10px 14px 12px;gap:4px}
-    .ph-stage .ph-table .pile{--cw:clamp(52px,calc((100cqh - 112px)/1.6),92px) !important;width:100%;height:calc(var(--cw)*1.6)}
+    .ph-stage .ph-table{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;justify-items:center;padding:10px 14px 12px;gap:4px}
+    .ph-stage .ph-table .pile{--cw:clamp(44px,calc((100cqh - var(--info-h,44px) - var(--chips-h,28px) - 44px)/1.6),92px) !important;width:100%;height:calc(var(--cw)*1.6)}
     .ph-stage .ph-table .info{text-align:center;font-size:13.5px;line-height:1.6}
-    .ph-stage .ph-table .chips{justify-content:center;flex-wrap:wrap}
+    .ph-stage .ph-table .cheat-open{justify-content:center;margin:2px 0 0}
   }
 }
 .ph-status{margin:14px 4px 2px;font-size:17px;font-weight:700;min-height:1.75em}
@@ -329,6 +332,15 @@ input{font:inherit;letter-spacing:inherit;color:inherit;background:transparent}
 .ph-dock .ph-note{margin:0 18px}
 .ph-dock .hand-area{padding:8px 14px 20px}
 .ph-dock .ph-bar{position:static}
+.ph.has-dock{height:100vh;height:100dvh;min-height:0}
+.ph.has-dock .ph-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:10px}
+.ph.has-dock .ph-dock{position:static;margin-top:0;flex:none}
+.ph.has-dock .ph-body > :not(.ph-stage){flex-shrink:0}   /* 上の段に入りきらないときは、手番の帯などを縮めずにスクロールさせる */
+/* 背の低い画面(iPhone SEなど)では、手札の帯の余白を詰めて、上の段に場と手番の帯が入るようにする */
+@media (max-height:620px){.ph-dock .ph-status{margin-top:6px}.ph-dock .hand-area{padding:4px 14px 10px}}
+/* 出した人の名前は1行に収め、入りきらなければ「…」で縮める(狭い画面で名前が途中で折り返さないように) */
+.ph-table .info{min-width:0}
+.ph-table .info b{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .fan{position:relative;height:calc(var(--cw)*1.4 + 30px)}
 .fan .card{position:absolute;bottom:4px;transform-origin:50% 130%;transform:translateY(calc(var(--y) + var(--lift,0px))) rotate(var(--r));transition:transform .18s ease;touch-action:none;user-select:none;-webkit-user-select:none}
 .fan .card.sel{transform:translateY(calc(var(--y) - 26px + var(--lift,0px))) rotate(var(--r))}
@@ -880,6 +892,14 @@ html,body{overflow-x:clip}
 .ph .openhand.mine .oh-h{margin:0}
 .side-in.compact .law .tx{display:none}
 .side-in.compact .law{padding:.7em 0}
+/* テレビの現行法の欄:法律が多くて入りきらないときは、段階的に詰める(app.js の fitTv)。
+   1段目は条文の字と余白を小さく、2段目は条文を隠して名前だけ、3段目は印も小さくする */
+.side-in.fit1 .law{padding:.75em 0}.side-in.fit1 .law .tx{font-size:.86em;line-height:1.7}.side-in.fit1 .law .nm{margin-bottom:.15em}
+.side-in.fit2 .law .tx{display:none}.side-in.fit2 .law{padding:.6em 0}
+.side-in.fit3 .law{padding:.4em 0;grid-template-columns:2.6vw 1fr}.side-in.fit3 .law-art .ill{width:2.6vw;height:2.6vw}.side-in.fit3 .law .nm{font-size:1.1em;margin:0}
+/* 回の見出しは折り返さない。場の状態の札が多いときは、札のほうを折り返す */
+.tv-head{flex-wrap:wrap;row-gap:.5em}
+.tv-head .round{white-space:nowrap;flex:none}
 .openhand .oh-k{display:block;font-size:.8em;color:var(--docsub);letter-spacing:.12em;margin-bottom:.2em}
 .ph .openhand .oh-k{font-size:11px;color:var(--sub)}
 .ph-final h2{margin-bottom:10px}
@@ -4723,7 +4743,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button>${histLoad().length ? '<button class="link" data-act="hist-open">歴代内閣</button>' : ''}</div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード:同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1201-1214</p>
+    <p class="ver">版 1201-1435</p>
   </div>`;
 }
 
@@ -5243,8 +5263,10 @@ function vPhone(pub, priv) {
   const pr = priv && priv.prompt, ACT = ['exchange', 'give7', 'drop10', 'tsure', 'gekokujo', 'repeal'];
   const inRound = pub.phase === 'play' || ACT.includes(pub.phase);
   const mineNow = (pub.phase === 'play' && pub.turn === S.pid) || (pr && ACT.includes(pr.type));
+  S.mineNow = !!mineNow;
   const turnCls = !meP ? '' : mineNow ? 'myturn' : inRound && pub.phase !== 'exchange' && !meP.out ? 'waiting' : '';
-  return `<div class="ph ph-${pub.phase} ${turnCls}" style="--mc:${pcol(meP)}">${top}<div class="ph-body">${body}</div>${dock ? `<div class="ph-dock">${dock}${bar}</div>` : bar}</div>`;
+  // 対局中(手札の帯があるとき)は、画面の高さを固定し、上の段だけをスクロールさせる。手札の帯の裏に現行法などが隠れないように
+  return `<div class="ph ph-${pub.phase} ${turnCls} ${dock ? 'has-dock' : ''}" style="--mc:${pcol(meP)}">${top}<div class="ph-body">${body}</div>${dock ? `<div class="ph-dock">${dock}${bar}</div>` : bar}</div>`;
 }
 function optHtml(pub, k, on, ro, marked) {
   const L = pub.lawInfo[k];
@@ -5358,7 +5380,8 @@ function phPlay(pub, priv, m) {
     else if (m.out === -2) note = '反則上がりのため、この回は最下位です';
   }
   S.canPlay = canPlay && myTurn;
-  const finfo = `<div class="info">${f.topIds.length ? `<b>${esc(pname(pub, f.topPid))}さん</b><br>${esc(E.describe(f.top))}` : '場は空です'}<button class="chips cheat-open" data-act="cheat" aria-label="ルール早見を開く">${fieldInfo(pub)}<span class="chip q">ルール早見</span></button></div>`;
+  // 場の状態の札(革命中・縛りなど)は、出した人の名前の欄に入れると縦に積み重なって場の枠からはみ出すので、枠の下の段に横一列で並べる
+  const finfo = `<div class="info">${f.topIds.length ? `<b>${esc(pname(pub, f.topPid))}さん</b><br>${esc(E.describe(f.top))}` : '場は空です'}</div><button class="chips cheat-open" data-act="cheat" aria-label="ルール早見を開く">${fieldInfo(pub)}<span class="chip q">ルール早見</span></button>`;
   // 手番の順:今操作している人を真ん中に置き、左に直前の人、右にこれからの人を回る向きの順に並べる
   const n = pub.players.length, d = pub.dir === -1 ? -1 : 1;
   let ci = pub.players.findIndex(p => p.id === pub.turn);
@@ -5373,6 +5396,18 @@ function phPlay(pub, priv, m) {
   // 状況の一文と手札は下のボタンと一つの帯にまとめ、画面が短くてもボタンの下に隠れないようにする
   const dock = `<div class="ph-status ${myTurn || (prompt && prompt.type !== 'gave') ? 'mine' : ''}">${title}</div><div class="ph-note">${note}</div><div class="hand-area">${fanHtml(hand, pub, tapMode, hint)}</div>`;
   return { body, bar, dock };
+}
+/* スマホの場の枠:名前の欄と状態の札の高さを測って、札の大きさの計算に渡す。
+   それでも中身が枠に入りきらないとき(状態の札が多い・現行法を開いて枠が縮んだとき)は、枠の高さを中身に合わせて広げる */
+function fitStage() {
+  const st = document.querySelector('.ph-stage'); if (!st) return;
+  const t = st.querySelector('.ph-table'), info = t && t.querySelector('.info'), ch = t && t.querySelector('.cheat-open');
+  if (!t || !info) return;
+  st.style.setProperty('--info-h', info.offsetHeight + 'px');
+  st.style.setProperty('--chips-h', (ch ? ch.offsetHeight : 0) + 'px');
+  st.style.minHeight = '';
+  const need = t.scrollHeight + (t.offsetHeight - t.clientHeight);   // 枠線の太さも含めた中身の高さ
+  if (need > st.clientHeight + 1) st.style.minHeight = need + 'px';
 }
 function centerOrder() {
   const box = document.querySelector('.ph-order'); if (!box) { S.lastTurn = null; return; }
@@ -5422,9 +5457,14 @@ function fitTv() {
     // 診断の左側のように、中の箱だけがあふれて切れる場合も縮める
     const over = () => el.scrollHeight > el.clientHeight + 1 || [...el.querySelectorAll('.dx .left')].some(x => x.scrollHeight > x.clientHeight + 1);
     for (let k = 1; k <= 8 && over(); k++) el.style.fontSize = (1 - k * 0.04) + 'em';
+  });  // 現行法の欄:入りきらなければ、条文の字を小さく → 条文を隠す → 印も小さく、の順に詰める
+  document.querySelectorAll('.is-tv .tv-side .side-in').forEach(el => {
+    el.classList.remove('fit1', 'fit2', 'fit3');
+    const over = () => el.scrollHeight > el.clientHeight + 1;
+    for (const k of ['fit1', 'fit2', 'fit3']) { if (!over()) break; el.classList.add(k); }
   });
 }
-window.addEventListener('resize', () => fitTv());
+window.addEventListener('resize', () => { fitTv(); fitStage(); });
 /* 診断結果を画像にする(LINEなどで送る用)。縦長で、画面の診断と同じ色と書体で描く */
 const DI_FONT = { sans: '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI","Meiryo",sans-serif', serif: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","Noto Serif CJK JP",serif' };
 const DI_C = { bg: '#5a1521', line: '#681c29', fg: '#f3ead6', sub: '#d0bda0', rule: '#7d3442', gold: '#cfab5c', gold2: '#e8d39b', shu: '#c9451f', face: '#fffdf7', ink: '#1f1e1c', track: '#7d3442' };
@@ -5636,11 +5676,17 @@ function render() {
   if (html !== lastHtml) {
     const keep = document.activeElement && document.activeElement.id;
     const vals = {}; document.querySelectorAll('input').forEach(i => { vals[i.id] = i.value; });
+    const pb0 = document.querySelector('.ph.has-dock .ph-body'), sy = pb0 ? pb0.scrollTop : 0;   // 描き直しても、上の段のスクロール位置を保つ
     $app.innerHTML = html; lastHtml = html; jwrap($app);
+    const pb1 = document.querySelector('.ph.has-dock .ph-body');
+    // 自分の番が来たときは、場が見えるよう上の段を先頭に戻す(現行法を読んでいる最中は戻さない)
+    if (pb1 && sy && !(S.mineNow && !S.wasMine && !S.showLaws)) pb1.scrollTop = sy;
+    S.wasMine = S.mineNow;
     document.querySelectorAll('input').forEach(i => { if (vals[i.id] != null) i.value = vals[i.id]; });
     if (keep) { const el = document.getElementById(keep); if (el) el.focus(); }
     centerOrder();
     fitTv();
+    fitStage();
   }
 
   prepDiagImage(real);
@@ -5944,7 +5990,10 @@ document.addEventListener('click', async ev => {
       catch (e) { S.err = '通信できませんでした。電波の状態を確かめてください。'; render(); return; }
       await joinRoom(code, name); break;
     }
-    case 'laws': S.showLaws = !S.showLaws; render(); break;
+    case 'laws': S.showLaws = !S.showLaws; render();
+      // 開いたら、条文が見える位置まで上の段をスクロールする
+      if (S.showLaws) requestAnimationFrame(() => { const l = document.querySelector('.lawlist'); if (l) l.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+      break;
     case 'cheat': S.showCheat = true; render(); break;
     case 'cheat-close': if (ev.target.closest('.cheat') && !ev.target.closest('[data-act=cheat-close].btn')) break; S.showCheat = false; render(); break;
     case 'sound': SFX.setMuted(!SFX.isMuted()); if (!SFX.isMuted()) SFX.play('gavel'); render(); break;
