@@ -170,8 +170,15 @@ input{font:inherit;letter-spacing:inherit;color:inherit;background:transparent}
 .sheet-main{padding:3.4vw 4.2vw 2.6vw;display:flex;flex-direction:column;min-width:0;min-height:0}
 .eyebrow{font-size:1em;color:var(--gold);letter-spacing:.24em;font-family:var(--serif)}
 .big{font-family:var(--serif);font-size:3em;font-weight:700;letter-spacing:.08em;line-height:1.35;margin:.15em 0 .5em;color:var(--fg)}
-.lobby-top{display:grid;grid-template-columns:1fr 24vw;align-items:end;gap:2vw}
+.lobby-top{display:grid;grid-template-columns:21vw minmax(0,1fr) 16vw;align-items:end;gap:0 2.4vw}
 .lobby-top .logo{font-size:2.2em}
+.lobby-hall{align-self:stretch;display:flex;flex-direction:column;justify-content:space-between;gap:1.4vw}
+/* 議場の絵:ホームと同じ絵を左に置き、右の番号とQRで参加の方法をまとめる */
+.lobby-hall .hall{width:100%;max-width:none;margin:0}
+.lobby-id .codebox{font-size:4.8em}
+.lobby-id .url{font-size:.95em}
+.lobby .qrbox{margin-top:1.8vw}
+.lobby .qrbox span{word-break:keep-all;overflow-wrap:anywhere}
 .lobby .hero-fan{--cw:6.6vw;height:13vw;margin:0}
 .codebox{font-family:var(--num);font-size:7em;font-weight:700;letter-spacing:.16em;line-height:1.05;color:var(--gold2)}
 .url{font-family:var(--num);font-size:1.1em;margin-top:.8em;color:var(--sub);word-break:break-all;letter-spacing:.02em}
@@ -266,6 +273,22 @@ input{font:inherit;letter-spacing:inherit;color:inherit;background:transparent}
 .ph-table .info b{color:var(--fg)}
 .ph-table .chips{display:flex;margin-top:6px;gap:4px}
 .ph-table .chip{font-size:11.5px;padding:.05em .7em}
+/* 場の枠:手札の帯の上に空いた高さを使い切る。高さが足りるときは、札を中央に大きく出し、説明をその下に置く */
+.ph-stage{flex:1 1 auto;display:flex;flex-direction:column}
+.ph-stage-in{flex:1;display:flex;flex-direction:column}
+/* 高さを測る枠は絶対配置にする(伸びた高さが決まってから中身を組むため。flexで伸ばしただけでは高さの条件が効かない) */
+@supports (container-type:size){
+  .ph-stage{position:relative;min-height:112px}
+  .ph-stage-in{position:absolute;inset:0;container-type:size}
+  .ph-stage .ph-table{flex:1}
+  .ph-stage .ph-table .pile{--cw:clamp(48px,calc((100cqh - 30px)/1.6),68px) !important;width:min(54vw,240px)}
+  @container (min-height:210px){
+    .ph-stage .ph-table{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;justify-items:center;padding:10px 14px 12px;gap:4px}
+    .ph-stage .ph-table .pile{--cw:clamp(52px,calc((100cqh - 112px)/1.6),92px) !important;width:100%;height:calc(var(--cw)*1.6)}
+    .ph-stage .ph-table .info{text-align:center;font-size:13.5px;line-height:1.6}
+    .ph-stage .ph-table .chips{justify-content:center;flex-wrap:wrap}
+  }
+}
 .ph-status{margin:14px 4px 2px;font-size:17px;font-weight:700;min-height:1.75em}
 .ph-status.mine{color:var(--gold2)}
 .ph-note{font-size:13px;color:var(--sub);min-height:1.7em;margin:0 4px}
@@ -2954,54 +2977,55 @@ const AXES = [
   { k: 'G', l: '協調', r: '独立', lc: '群', rc: '孤', lk: 'G', rk: 'S' },
 ];
 const TYPES16 = {
+  // 文の長さをそろえる:catch は「〜人」で15字前後、desc は札の出し方・立ち位置と投票・場での姿を70〜80字、strong・weak は1文で20字前後
   APCG: { name: '敏腕幹事長', catch: '勝ち筋を読んで、みんなをまとめる人',
-    desc: '強い札を早めに切って場を握りつつ、投票では大勢と足並みをそろえます。先を読んで動き、権力の側に立つことをためらいません。飲み会でも幹事を任されがちな、頼れる仕切り役です。',
-    strong: '場の流れを作るのが早く、交渉でも味方を集めやすい。', weak: '主導権を握りたがるぶん、革命ひとつで足元が崩れやすい。', match: 'DPIG', rival: 'ARIS' },
+    desc: '先を読んで強い札を切り、早めに場を握ります。大富豪の側に立ち、投票では大勢と足並みをそろえて味方を増やします。飲み会でも幹事を任されがちな、頼れる仕切り役です。',
+    strong: '流れを作るのが早く、交渉でも味方を集めやすい。', weak: '主導権にこだわるぶん、革命ひとつで足元が崩れやすい。', match: 'DPIG', rival: 'ARIS' },
   APCS: { name: '冷徹な宰相', catch: '誰にも相談せず、勝つ手だけを選ぶ人',
-    desc: '攻めの手を計算ずくで打ち、大富豪の側に立ちますが、投票では多数派に流されません。自分の答えを信じて黙々と勝ちを積み上げる、静かな実力者です。',
-    strong: '判断がぶれず、終盤の詰めが正確。', weak: '周りへの関心が薄く、気づけば孤立していることも。', match: 'DPCS', rival: 'ARCG' },
-  APIG: { name: '人気の大臣', catch: '勢いと愛嬌で票を集める人',
-    desc: '考えるより先に札が出る、テンポのいい攻め手です。権力の側にいながら投票では皆と同じ側に立つので、敵を作りにくいタイプ。この人がいると場が明るくなります。',
-    strong: '判断が速く、場が止まらない。周りを巻き込む力がある。', weak: '勢い任せで、強い札を早く使い切りがち。', match: 'APCG', rival: 'DRCS' },
-  APIS: { name: '独走する首相', catch: '思いついたら即実行の、王様気質',
-    desc: '強い札をためらわずに切り、権力をつかんだら離しません。投票でも人に合わせず自分の道を行く、いちばん分かりやすい王様タイプです。勝つときは圧勝します。',
-    strong: '迷わないので押しが強く、場を一気に持っていける。', weak: '引き際を知らず、都落ちの危険といつも隣り合わせ。', match: 'DRIG', rival: 'ARCS' },
+    desc: '攻めの手を計算ずくで打ち、終盤まで隙を見せません。大富豪の側に立ちながら、投票では多数派に流されず自分の答えを通します。黙々と勝ちを積み上げる、静かな実力者です。',
+    strong: '判断がぶれず、終盤の詰めまで正確に運べる。', weak: '周りへの関心が薄く、気づけば孤立しやすい。', match: 'DPCS', rival: 'ARCG' },
+  APIG: { name: '人気の大臣', catch: '勢いと愛嬌で、自然に票を集める人',
+    desc: '考えるより先に札が出る、テンポのいい攻め手です。権力の側にいながら投票では皆と同じ側に立つので、敵を作りにくいタイプです。この人がいると場が明るくなります。',
+    strong: '判断が速く、周りを巻き込んで場を止めない。', weak: '勢い任せで、強い札を早く使い切りやすい。', match: 'APCG', rival: 'DRCS' },
+  APIS: { name: '独走する首相', catch: '思いついたらすぐ動く、王様気質の人',
+    desc: '強い札をためらわずに切り、一度つかんだ権力は離しません。投票でも人に合わせず、自分の道を行きます。勝つときは大差で勝つ、いちばん分かりやすい王様タイプです。',
+    strong: '迷わないので押しが強く、場を一気に持っていける。', weak: '引き際を見誤りやすく、都落ちの危険と隣り合わせ。', match: 'DRIG', rival: 'ARCS' },
   ARCG: { name: '革命の参謀', catch: '仲間を集めて、計画的に政権を倒す人',
-    desc: '攻めの姿勢で大富豪に挑みつつ、投票では多数派をまとめて味方につけます。革命の時機を読み、ひっくり返すための準備を重ねる策略家です。',
-    strong: '下剋上の筋書きを描け、交渉で票を動かせる。', weak: '計画どおりに進まないと、急に手が止まる。', match: 'DRCG', rival: 'APCS' },
-  ARCS: { name: '孤高の革命家', catch: 'ひとりで機をうかがい、一撃でひっくり返す人',
+    desc: '攻めの姿勢で大富豪に挑み、革命の時機をじっくり読みます。投票では多数派をまとめて、ひっくり返すための票を固めます。下準備を重ねてから勝負に出る策略家です。',
+    strong: 'ひっくり返す筋書きを描き、交渉で票を動かせる。', weak: '計画どおりに進まないと、急に手が止まる。', match: 'DRCG', rival: 'APCS' },
+  ARCS: { name: '孤高の革命家', catch: 'ひとりで機を待ち、一撃でひっくり返す人',
     desc: '大富豪の座には興味がなく、それを倒すことに燃えるタイプです。仲間は作らず、強い札と革命の機会を静かに数えています。決めどころでは誰よりも大胆です。',
-    strong: '勝負どころを外さない。一手で流れを変えられる。', weak: '味方がいないので、失敗したときに挽回しにくい。', match: 'APIG', rival: 'APIS' },
+    strong: '勝負どころを外さず、一手で流れを変えられる。', weak: '味方がいないので、失敗したときに挽回しにくい。', match: 'APIG', rival: 'APIS' },
   ARIG: { name: '民衆の旗手', catch: '勢いで先頭に立ち、皆を引っ張る人',
-    desc: '権力に逆らうときも明るく、真っ先に声を上げます。考え込むより行動が早く、投票では仲間と同じ側に立つので、気づけば一大勢力の中心にいます。',
-    strong: '場の空気を変える力がある。仲間が自然と集まる。', weak: '勢いが空回りすると、仲間ごと沈むことも。', match: 'ARCG', rival: 'DPCS' },
+    desc: '権力に逆らうときも明るく、真っ先に声を上げます。考え込むより行動が早く、投票では仲間と同じ側に立ちます。気づけば一大勢力の中心にいる、場の盛り上げ役です。',
+    strong: '場の空気を変えられ、仲間が自然と集まる。', weak: '勢いが空回りすると、仲間ごと沈みやすい。', match: 'ARCG', rival: 'DPCS' },
   ARIS: { name: '一匹狼の反逆児', catch: '権力が嫌いで、自分の勘だけを信じる人',
-    desc: '大富豪が右と言えば左に行き、強い札も気分で切ります。誰の味方にもならない代わりに、誰にも読まれません。この人が動くと場がざわつきます。',
-    strong: '予想できない一手で、強者の計算を狂わせる。', weak: '気分の波が大きく、順位も大きく上下しがち。', match: 'DRIS', rival: 'APCG' },
+    desc: '大富豪が右と言えば左に行き、強い札も気分で切ります。誰の味方にもならない代わりに、誰にも手の内を読まれません。この人が動くと場がざわつきます。',
+    strong: '予想できない一手で、強者の計算を狂わせる。', weak: '気分の波があり、順位の上がり下がりが激しい。', match: 'DRIS', rival: 'APCG' },
   DPCG: { name: '老練な官僚', catch: '波風を立てず、確実に勝ちを拾う人',
-    desc: '無理な勝負はせず、強い札を手元に残しながら、大勢と同じ側に静かに立ちます。目立たないのに、終わってみると上位にいる。経験に裏打ちされた安定感があります。',
-    strong: '大崩れしない。最後まで手札に余裕がある。', weak: '慎重すぎて、勝てる場面を見送ることがある。', match: 'APCG', rival: 'ARIS' },
-  DPCS: { name: '沈黙の書記官', catch: '黙って全部見ている人',
-    desc: '口数は少なく、出された札をすべて覚えているかのような落ち着きぶりです。権力の側に立ちつつ、投票では自分の判断を通します。最後にいちばん得をしているのはたいていこの人です。',
-    strong: '状況把握が正確で、ミスが少ない。', weak: '自分から場を動かすことが少なく、流れに置いていかれることも。', match: 'APCS', rival: 'ARIG' },
+    desc: '無理な勝負はせず、強い札を手元に残しながら、大勢と同じ側に静かに立ちます。目立たないのに、終わってみると上位にいます。経験に裏打ちされた安定感があります。',
+    strong: '大崩れせず、最後まで手札に余裕を残せる。', weak: '慎重すぎて、勝てる場面を見送ることがある。', match: 'APCG', rival: 'ARIS' },
+  DPCS: { name: '沈黙の書記官', catch: '口数は少なく、黙って全部見ている人',
+    desc: '出された札をすべて覚えているかのように、落ち着いて打ちます。権力の側に立ちつつ、投票では自分の判断を通します。気づけば得をしているのは、たいていこの人です。',
+    strong: '場の状況を正確につかみ、ミスが少ない。', weak: '自分から動くことが少なく、流れに置いていかれやすい。', match: 'APCS', rival: 'ARIG' },
   DPIG: { name: '空気を読む陣笠', catch: 'みんなと同じ側にいると落ち着く人',
-    desc: '強い人の側について、投票でも多数派に乗る、平和を愛するタイプです。深く考え込まずに場に合わせられるので、誰とでも遊びやすい。いつの間にか中堅の座に収まっています。',
+    desc: '強い人の側について、投票でも多数派に乗る、平和を愛するタイプです。深く考え込まずに場に合わせられるので、誰とでも楽しく遊べます。いつの間にか中堅の座に収まっています。',
     strong: '敵を作らず、どんな顔ぶれでもなじめる。', weak: '流されやすく、自分の勝ち筋を見失いがち。', match: 'APCG', rival: 'ARCS' },
   DPIS: { name: '気まぐれな傍聴人', catch: '眺めているだけのようで、たまに鋭い人',
-    desc: '大きな勝負には加わらず、権力の側からのんびり場を眺めています。ところが投票では急に独自の一票を投じるなど、気まぐれに存在感を出します。',
-    strong: '肩の力が抜けていて、重圧に強い。', weak: '本気を出すのが遅く、気づくと手遅れのことも。', match: 'DRIS', rival: 'ARCG' },
-  DRCG: { name: '裏で糸を引く黒幕', catch: '表に出ずに、票と流れを操る人',
+    desc: '大きな勝負には加わらず、権力の側からのんびり場を眺めています。ところが投票では、急に独自の一票を投じたりします。本気になったときの一手は、意外と鋭いものです。',
+    strong: '肩の力が抜けていて、大事な場面でも硬くならない。', weak: '本気を出すのが遅く、気づくと手遅れになりやすい。', match: 'DRIS', rival: 'ARCG' },
+  DRCG: { name: '裏で糸を引く黒幕', catch: '表に出ずに、票と場の流れを操る人',
     desc: '自分では強い札を切らず、守りを固めながら反体制の側で多数派を作ります。誰かが革命を起こすとき、その裏にはたいていこの人の根回しがあります。',
-    strong: '自分は傷つかずに、大富豪を引きずり下ろせる。', weak: '自分が大富豪になると、急に守るものが増えて動きが鈍る。', match: 'ARCG', rival: 'APIG' },
-  DRCS: { name: '機をうかがう隠者', catch: '最後の最後に動く人',
+    strong: '自分は傷つかずに、大富豪を引きずり下ろせる。', weak: '自分が大富豪になると、守るものが増えて動きが鈍る。', match: 'ARCG', rival: 'APIG' },
+  DRCS: { name: '機をうかがう隠者', catch: '序盤は動かず、最後の最後に動く人',
     desc: '序盤はひたすら見送り、強い札を抱えて終盤を待ちます。権力にもなびかず、投票でも群れません。静かに力をためて、ここぞという一手で場をさらいます。',
-    strong: '終盤の逆転力は随一。', weak: 'ためすぎて、出しどころを逃すことがある。', match: 'DPCS', rival: 'APIG' },
-  DRIG: { name: '声なき多数派', catch: '目立たないけれど、いつも勝ち馬に乗っている人',
+    strong: '強い札を残しているので、終盤に逆転しやすい。', weak: 'ためすぎて、出しどころを逃すことがある。', match: 'DPCS', rival: 'APIG' },
+  DRIG: { name: '声なき多数派', catch: '目立たずに、いつも勝ち馬に乗る人',
     desc: '自分からは攻めず、反体制の空気が強まるとさっとそちらに乗ります。考え込まずに大勢と同じ側を選ぶので、投票ではいつも勝つ側にいます。',
     strong: '流れを読む嗅覚があり、負け側に立たない。', weak: '自分の手で勝ちをつかむ場面が少ない。', match: 'APIS', rival: 'DPCS' },
   DRIS: { name: '天邪鬼な風来坊', catch: 'つかみどころがなく、気分で逆張りする人',
     desc: '守りに入ったかと思えば反対票を投じ、皆が右を向けば左を向きます。理由を聞いても「なんとなく」。それでも場をかき回して、思わぬ結果を連れてきます。',
-    strong: '誰にも読まれず、場を混ぜ返せる。', weak: '一貫性がないので、味方になってもらいにくい。', match: 'ARIS', rival: 'DPCG' },
+    strong: '誰にも読まれない手で、場を混ぜ返せる。', weak: '一貫性がないので、味方になってもらいにくい。', match: 'ARIS', rival: 'DPCG' },
 };
 function zs(arr) { const m = arr.reduce((a, b) => a + b, 0) / arr.length; const sd = Math.sqrt(arr.reduce((a, b) => a + (b - m) * (b - m), 0) / arr.length); return arr.map(x => sd < 1e-9 ? 0 : (x - m) / sd); }
 // 平均の数:整数に近ければ整数で、そうでなければ小数一桁で書く(「3.0番目」を避ける)
@@ -3070,14 +3094,14 @@ function diagnose(G) {
         const h = s.handRk.slice(0, k).reduce((a, b) => a + b, 0) / k + 1;
         const f = s.ranks.slice(0, k).reduce((a, t) => a + TITLES[N].indexOf(t), 0) / k + 1;
         const d = h - f;
-        add(1.3 + Math.abs(d) * 0.9, `交換後の手札の強さは平均すると全員中${fmtAvg(h)}番目、順位は平均${fmtAvg(f)}位。${d >= 0.8 ? '配られた札以上の結果を出しています。' : d <= -0.8 ? '札の強さを結果に生かしきれませんでした。' : 'ほぼ札の強さどおりの結果です。'}`);
+        add(1.3 + Math.abs(d) * 0.9, `交換後の手札の強さは全員の中で平均${fmtAvg(h)}番目、順位は平均${fmtAvg(f)}位でした。${d >= 0.8 ? '配られた札以上の結果を出しています。' : d <= -0.8 ? '札の強さを結果に生かしきれませんでした。' : 'ほぼ札の強さどおりの結果です。'}`);
       } }
     // 全員の手札から見た評価2:誰にも返されない札を持っていた場面で、取りに行ったか
     if (s.chance >= 2) {
       const ex = s.missEx && s.missed ? `第${s.missEx.round}回には、${s.missEx.strong ? `最強法で${RL[s.missEx.strong]}がいちばん強いので、` : ''}${s.missEx.rev ? '革命中の' : ''}場の${s.missEx.top}に${s.missEx.card}を出せば誰も返せなかったのに見送っています。` : '';
-      const head = `全員の手札を見ると、切り札や8切りを使わずに場を取れる札を持っていた場面が${s.chance}回あり、`;
-      const body = !s.missed && s.took === s.chance ? 'すべて出して場を取りました。'
-        : !s.missed ? `そのうち${s.took}回は出して場を取りました。見送りは一度もありません。`
+      const head = `全員の手札を見ると、切り札や8切りを使わずに場を取れる札を持っていた場面が${s.chance}回ありました。`;
+      const body = !s.missed && s.took === s.chance ? 'そのすべてで札を出し、場を取っています。'
+        : !s.missed ? `見送りは一度もなく、そのうち${s.took}回はその札で場を取っています。`
         : `出して場を取ったのは${s.took}回、見送ったのは${s.missed}回です。`;
       add(1.4 + (s.missed / s.chance) * 1.5 + (s.took === s.chance ? 0.8 : 0), head + body + ex);
     }
@@ -3103,7 +3127,7 @@ function diagnose(G) {
     // 法律との関わり:適用された回数ではなく、本人に何が起きたかを書く
     { const lh = s.lawHits;
       if (lh.agari) add(1.4 + lh.agari * 0.3, `上がり阻止法で、あと一枚のところを${lh.agari}回止められました。`);
-      for (const k of ['ban', 'joker']) if ((lh[k] || 0) >= 2) add(1.3, `「${LAWS[k].name((G.laws.find(l => l.key === k) || {}).param)}」のせいで、出せる札がなくパスした場面が${lh[k]}回ありました。`);
+      for (const k of ['ban', 'joker']) if ((lh[k] || 0) >= 2) add(1.3, `「${LAWS[k].name((G.laws.find(l => l.key === k) || {}).param)}」により出せる札がなくなり、パスした場面が${lh[k]}回ありました。`);
       if (lh.fate) add(2, `当たり札で${lh.fate}回上がり、階級を一気に上げました。`);
       const lp = G.lawPts || {}, raw = x => (G.points[x] || 0) - (lp[x] || 0);
       const placeRaw = ids.filter(x => raw(x) > raw(id)).length + 1, placeNow = fin.findIndex(x => x.id === id) + 1;
@@ -3111,11 +3135,11 @@ function diagnose(G) {
       else if (!lp[id] && placeRaw !== placeNow) add(2.2, `ほかの人への法律の上乗せがなければ、総合${placeRaw}位でした。`);
     }
     if (s.kaisan) add(2.6, `解散を宣言し、全員の手札を配り直させました。平民の立場で場をひっくり返した一手です。`);
-    if (s.votes) add(1, `投票は${s.votes}回。大富豪と同じ側に${s.withTop}回、反対側に${s.againstTop}回入れ、可決した側に乗ったのは${s.withMaj}回です。`);
+    if (s.votes) add(1, `投票は${s.votes}回。大富豪と同じ側に${s.withTop}回、反対の側に${s.againstTop}回投じ、可決した側に乗ったのは${s.withMaj}回です。`);
     if (s.revs) add(2.5, `革命を${s.revs}回起こしました。${s.gekokujo ? `うち${s.gekokujo}回は下剋上法で手札を入れ替えました。` : ''}`);
     if (s.ochi) add(2.2, `都落ちを${s.ochi}回経験しています。`);
     // 8切りは配られれば誰でも使うので、全員の中で目立って多いときだけ書く
-    if (s.kiri >= 3 && S.every(x => x.kiri <= s.kiri)) add(1 + s.kiri * 0.3, `8切りは${s.kiri}回で、全員の中でいちばん多く使いました。場を流して主導権を取り返すのが得意です。`);
+    if (s.kiri >= 3 && S.every(x => x.kiri <= s.kiri)) add(1 + s.kiri * 0.3, `8切りを${s.kiri}回と、全員の中でいちばん多く使いました。場を流して主導権を取り返すのが得意です。`);
     if (s.marks) add(1.4, `大富豪として重要法案を${s.marks}回指定し、${s.markWins ? `${s.markWins}回を通しました。` : '一度も通せませんでした。'}`);
     const place = fin.findIndex(x => x.id === id) + 1;
     // 総評:その夜を一文で
@@ -3123,7 +3147,21 @@ function diagnose(G) {
       const k = Math.min(s.handRk.length, s.ranks.length);
       const d = k ? (s.handRk.slice(0, k).reduce((a, b) => a + b, 0) - s.ranks.slice(0, k).reduce((a, t) => a + TITLES[N].indexOf(t), 0)) / k : 0;
       const head = place === 1 ? '総合1位、今夜の総理大臣。' : place === N ? `総合${place}位、今夜の最下位。` : `総合${place}位。`;
-      const luck = d >= 0.8 ? (place <= Math.ceil(N / 2) ? '配られた札以上の結果を、腕で勝ち取った夜でした。' : '弱い札が続くなか、札の強さ以上に粘った夜でした。') : d <= -0.8 ? (place <= N / 2 ? '強い札に助けられつつも、取りこぼしのあった夜でした。' : 'いい札をもらいながら、生かしきれなかった夜でした。') : place === 1 ? '強い札を確実に勝ちにつなげた夜でした。' : place === N ? '札にも流れにも恵まれなかった夜でした。' : '配られた札なりに、手堅くまとめた夜でした。';
+      // 総評の後半:札の巡りが大きく外れた夜はそれを、そうでなければその夜を特徴づける出来事を一つ選ぶ(全員が同じ文にならないように)
+      const rk = s.ranks.map(t => TITLES[N].indexOf(t)), h2 = Math.floor(rk.length / 2);
+      const avg = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+      const trend = rk.length >= 3 ? avg(rk.slice(0, h2)) - avg(rk.slice(rk.length - h2)) : 0;   // 正なら後半に順位が上がった
+      const spread = rk.length ? Math.max(...rk) - Math.min(...rk) : 0;
+      const luck = d >= 0.8 ? (place <= Math.ceil(N / 2) ? '配られた札以上の結果を、腕で勝ち取った夜でした。' : '弱い札が続くなか、札の強さ以上に粘った夜でした。')
+        : d <= -0.8 ? (place <= N / 2 ? '強い札に助けられつつも、取りこぼしのあった夜でした。' : 'いい札をもらいながら、生かしきれなかった夜でした。')
+        : s.revs ? '革命で場を揺さぶった夜でした。'
+        : trend >= 1.2 ? '後半にかけて調子を上げた夜でした。'
+        : trend <= -1.2 ? '前半の勢いが、後半まで続かなかった夜でした。'
+        : s.ochi >= 2 ? '都落ちに何度も足をすくわれた夜でした。'
+        : rk.length >= 3 && spread >= N - 2 ? '浮き沈みの大きい夜でした。'
+        : s.ochi ? '都落ちに足をすくわれた夜でした。'
+        : rk.length >= 3 && spread === 0 ? '一度も順位が動かない、手堅い夜でした。'
+        : place === 1 ? '強い札を確実に勝ちにつなげた夜でした。' : place === N ? '札にも流れにも恵まれなかった夜でした。' : '配られた札なりに、手堅くまとめた夜でした。';
       return head + luck;
     })();
     const A = [].concat(C.map((c, k) => ({ c, k })).sort((a, b) => b.c.w - a.c.w || a.k - b.k).slice(0, 5).map(x => x.c.t));
@@ -3259,7 +3297,7 @@ function jester() {
     <path class="w" d="M9 54l5.25 4.5 5.25-4.5 5.25 4.5L30 54l5.25 4.5L40.5 54l5.25 4.5L51 54v7H9z"/>`, 'face');
 }
 
-/* 札の裏:縁取りと角の飾り、中央に国の角印 */
+/* 札の裏:縁取りと角の飾り、中央に議員バッジ */
 const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <pattern id="shippo" width="8" height="8" patternUnits="userSpaceOnUse">
     <circle cx="0" cy="0" r="4" fill="none" stroke="#c9451f" stroke-width=".7"/><circle cx="8" cy="0" r="4" fill="none" stroke="#c9451f" stroke-width=".7"/>
@@ -3271,9 +3309,14 @@ function back() {
     <rect x="3.6" y="3.6" width="42.8" height="62.8" rx="3" fill="#7a1a26"/>
     <rect x="6" y="6" width="38" height="58" rx="2" fill="url(#shippo)" stroke="#b88a2e" stroke-width=".8"/>
     ${corner(8, 8, 0)}${corner(42, 8, 90)}${corner(42, 62, 180)}${corner(8, 62, 270)}
-    <circle cx="25" cy="35" r="10" fill="#7a1a26" stroke="#b88a2e" stroke-width="1.2"/><rect x="19.5" y="29.5" width="11" height="11" rx="1.5" fill="none" stroke="#e8d39b" stroke-width="1"/>
-    <text x="25" y="38.6" text-anchor="middle" font-size="9" fill="#e8d39b" font-family="Hiragino Mincho ProN,Yu Mincho,Noto Serif JP,Noto Serif CJK JP,serif" font-weight="700">国</text></svg>`;
+    <circle cx="25" cy="35" r="11.6" fill="#7a1a26" stroke="#b88a2e" stroke-width=".8"/>${BACK_BADGE}</svg>`;
 }
+// 札の背の中央:議員バッジ(花弁8枚)。小さく表示しても金の花形として読めるよう、線は細くしすぎない
+const BACK_BADGE = (() => {
+  let c = '';
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 - Math.PI / 2; c += `<circle cx="${(25 + 6 * Math.cos(a)).toFixed(2)}" cy="${(35 + 6 * Math.sin(a)).toFixed(2)}" r="3.6"/>`; }
+  return `<g fill="#cfab5c" stroke="#8c6a2c" stroke-width=".55">${c}</g><circle cx="25" cy="35" r="6.3" fill="#cfab5c"/><circle cx="25" cy="35" r="3.3" fill="#7a1a26" stroke="#efdcaa" stroke-width=".7"/>`;
+})();
 
 /* 法律(64×64) */
 const LAW = {
@@ -4382,7 +4425,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button></div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード:同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1201-0826</p>
+    <p class="ver">版 1201-1032</p>
   </div>`;
 }
 
@@ -4643,8 +4686,8 @@ function vTvLobby(pub) {
   const url = baseUrl() + '?room=' + pub.code + (LOCAL ? '&local=1' : '');
   const list = pub.players.map(p => `<div class="${p.cpu ? 'cpu' : ''}">${pdot(pub, p)}${esc(p.name)}${p.persona ? `<small class="pers" title="${esc(p.persona.desc)}">${esc(p.persona.label)}</small>` : ''}</div>`).join('') || '<div class="sub">まだ誰もいません</div>';
   return `<div class="sheet"><main class="sheet-main lobby">
-    <div class="lobby-top"><div>${logo()}<div class="eyebrow" style="margin-top:2.2em">議場の番号</div><div class="codebox">${esc(pub.code)}</div>
-    <div class="url">${esc(url)}</div></div><div class="qrbox">${QR.svg(url, '#1f1a15', '#f4ecda')}<span>スマホのカメラで読み取ると参加できます</span></div></div>
+    <div class="lobby-top"><div class="lobby-hall">${logo()}${I.hall()}</div><div class="lobby-id"><div class="eyebrow">議場の番号</div><div class="codebox">${esc(pub.code)}</div>
+    <div class="url">${esc(url)}</div></div><div class="qrbox">${QR.svg(url, '#1f1a15', '#f4ecda')}<span>スマホのカメラで<wbr>読み取ると<wbr>参加できます</span></div></div>
     <div class="plist">${list}</div>
     <p class="sub" style="margin-top:1.4em">4〜7人で遊べます。足りない分はCPUで埋められます。<br>${esc(cfgSummary(pub.cfg))}</p>
     <div class="actions">${controls(pub)}<button class="btn push" data-act="cfg-open">ルールと法律の設定</button></div>
@@ -4749,9 +4792,19 @@ function vTvDiag(pub) {
     <div class="diag-sub">${esc(d.catch)}</div>
     ${axesHtml(d)}
     <p class="dx-desc">${esc(d.desc)}</p>
-    ${d.summary ? `<p class="dx-sum">${esc(d.summary)}</p>` : ''}<div class="dx-an">${d.analysis.slice(0, d.summary ? 2 : 3).map(t => `<div>${esc(t)}</div>`).join('')}</div>
+    ${d.summary ? `<p class="dx-sum">${esc(d.summary)}</p>` : ''}<div class="dx-an">${pickAn(d, d.summary ? 2 : 3, 120).map(t => `<div>${esc(t)}</div>`).join('')}</div>
     <div class="dx-sub"><span>相性のいいタイプ <b>${esc(d.match.name)}</b></span><span>手ごわい相手 <b>${esc(d.rival.name)}</b></span></div>
     </div>${typeCard(d)}</div>`;
+}
+// テレビに出す「今夜の立ち回り」:目立った順に選びつつ、合計の字数を抑える(長い文が二つ並ぶと、人によって画面の文字量が大きく違うため)
+function pickAn(d, n, budget) {
+  const out = []; let used = 0;
+  for (const t of (d.analysis || []).slice(0, -1)) {
+    if (out.length >= n) break;
+    if (out.length && used + t.length > budget) continue;
+    out.push(t); used += t.length;
+  }
+  return out;
 }
 function axesHtml(d) {
   return `<div class="axes">${d.axes.map(a => `<div class="axis"><span class="${a.left ? 'on' : ''}">${a.l}</span><span class="bar"><i class="${a.left ? 'l' : 'r'}" style="width:${a.pct}%"></i></span><span class="${a.left ? '' : 'on'}">${a.r}</span></div>`).join('')}</div>`;
@@ -5016,7 +5069,8 @@ function phPlay(pub, priv, m) {
   const ordered = Array.from({ length: n }, (_, k) => pub.players[((ci + d * (k - half)) % n + n) % n]);
   const pts = pub.points || {};
   const plist = `<div class="ph-order" aria-label="手番の順"><div class="track" data-turn="${esc(pub.turn || '')}">${ordered.map((p, k) => `${k ? '<span class="ar" aria-hidden="true">›</span>' : ''}<div data-pid="${esc(p.id)}" class="oc ${pub.turn === p.id ? 'turn' : ''} ${p.out ? 'out' : ''} ${p.id === S.pid ? 'me' : ''}"><span class="n">${pdot(pub, p)}${p.id === S.pid ? 'あなた' : esc(p.name)}</span><span class="s"><span class="sv">${p.out > 0 ? p.out + '抜け' : p.out === -1 ? '都落ち' : p.out === -2 ? '反則' : p.passed ? 'パス' : p.count + '枚'}</span><b>${pts[p.id] || 0}点</b></span></div>`).join('')}</div></div>`;
-  const body = `<div class="ph-table">${pileHtml(pub, 'min(11vw,52px)')}${finfo}</div>${plist}${openHandHtml(pub)}${pub.cfg.lawsOn ? lawBar(pub) : ''}
+  // 場は空いている高さに合わせて大きくする(順番待ちのあいだに、出された札が見やすいように)
+  const body = `<div class="ph-stage"><div class="ph-stage-in"><div class="ph-table">${pileHtml(pub, 'min(11vw,52px)')}${finfo}</div></div></div>${plist}${openHandHtml(pub)}${pub.cfg.lawsOn ? lawBar(pub) : ''}
 `;
   // 状況の一文と手札は下のボタンと一つの帯にまとめ、画面が短くてもボタンの下に隠れないようにする
   const dock = `<div class="ph-status ${myTurn || (prompt && prompt.type !== 'gave') ? 'mine' : ''}">${title}</div><div class="ph-note">${note}</div><div class="hand-area">${fanHtml(hand, pub, tapMode, hint)}</div>`;
