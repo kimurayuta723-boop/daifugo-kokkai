@@ -1001,6 +1001,7 @@ html,body{overflow-x:clip}
 .xplan .ar{color:var(--gold2)}
 .xplan .k{font-weight:700;color:var(--gold2)}
 .xplan .rt{color:var(--sub);font-size:.88em}
+.xplan .g{white-space:nowrap}   /* 名前と枚数はひとまとまりで折り返す */
 .panel .xplan{font-size:14px}
 .rtable.tight ~ .comment .gv{font-size:1.02em}
 
@@ -1313,7 +1314,18 @@ p,.sub,.small{text-wrap:pretty}
 @media (prefers-reduced-motion:reduce){.news-back,.nw-band b,.nw-art{animation:none}}
 
 /* 速報で自分の手札が動いたときの一文(本人のスマホだけ) */
-.nw-mine{margin:14px 0 0;padding:.5em .8em;border:1px solid var(--rule);color:var(--fg);font-size:15px;line-height:1.7}
+.nw-mine{margin:14px 0 0;color:var(--fg);font-size:16px;line-height:1.7;display:flex;flex-wrap:wrap;gap:.2em 1.2em}
+.nw-mine b{font-weight:700}
+.nw-mine span{font-weight:400;color:var(--sub);font-size:12.5px;margin-right:.5em;letter-spacing:.06em}
+
+/* よそから来た札の印:札の上の縁の内側に金の帯。扇で重なっても札の左の縁は見えるので、そこに短い帯として出る。
+   札の外に出さないので、当たり札の「当たり」の札や隣の札と重ならない */
+.fan .card.fresh::after{content:'';position:absolute;left:0;right:0;top:0;height:5px;background:var(--art-gold);border-radius:calc(var(--cw,56px)*.09) calc(var(--cw,56px)*.09) 0 0;pointer-events:none}
+/* 手札の上の一行は、長くても折り返さずに省略する(手札の位置がずれないように) */
+.ph .fan-hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* スマホの可決の画面:新しい法律の条文を見出しの下に。下の一覧は「ほかの現行法」 */
+.panel.enacted .law-tx{margin:.5em 0 .7em;line-height:1.85}
+.lawlist-h{margin:18px 4px 6px;color:var(--sub)}
 
 </style>
 <script>
@@ -1773,7 +1785,7 @@ function startRound(G, now) {
   d.forEach((c, i) => G.hands[ids[i % ids.length]].push(c));
   ids.forEach(id => { G.hands[id] = cardSort(G.hands[id]); });
   // ニュース速報(回の初め):手札を動かすものは交換の前に動かし、交換の数を変えるものは下の交換で使う
-  G.news = null; G.newsEx = null; G.xlog = null;
+  G.news = null; G.newsEx = null; G.xlog = null; G.fresh = null; G.pnote = null;
   const ns = rollNews(G, 'start');
   if (ns) { const N = NEWS[ns.k]; if (N.apply) { G.newsMoves = []; N.apply(G, ns.x); G.news.moves = G.newsMoves; G.newsMoves = null; } if (N.exchange) G.newsEx = ns.k; }
   say(G, isLast(G) ? `第${G.round}回、最終の本会議を開きます。` : `第${G.round}回本会議を開きます。`);
@@ -1863,6 +1875,7 @@ function clearField(G, leader) {
       const old = {}; act.forEach(id => { old[id] = G.hands[id]; });
       act.forEach(id => { G.hands[nextActive(G, id, act)] = old[id]; });
       act.forEach(id => { G.hands[id] = cardSort(G.hands[id]); });
+      act.forEach(id => { const from = act.find(x => nextActive(G, x, act) === id); if (G.fresh) delete G.fresh[id]; pnote(G, id, `手札回し:${pName(G, from)}さんの手札が来ました`); });
       say(G, '手札回し法により、全員の手札が次の人へ移りました。', 'law'); lawHit(G, 'mawashi');
     }
   }
@@ -2101,6 +2114,7 @@ function actInner(G, pid, a, now) {
       G.xlog = G.xlog || {};
       G.xlog[pid] = { to: nd.to, gave: ids.slice(), got: strong.slice() };
       G.xlog[nd.to] = { to: pid, gave: strong.slice(), got: ids.slice() };
+      markFresh(G, pid, strong); markFresh(G, nd.to, ids);
       if (Object.keys(G.pending.need).every(k => G.pending.done[k])) { say(G, 'カードの交換が終わりました。'); afterExchange(G, now); }
       return true;
     }
@@ -2130,6 +2144,9 @@ function actInner(G, pid, a, now) {
       if (G.phase !== 'gekokujo' || G.pending.pid !== pid) return false;
       if (!G.pending.targets.includes(a.target)) return false;
       const t = a.target, h = G.hands[pid]; G.hands[pid] = G.hands[t]; G.hands[t] = h;
+      if (G.fresh) { delete G.fresh[pid]; delete G.fresh[t]; }
+      pnote(G, pid, `下剋上:${pName(G, t)}さんと手札を交換`);
+      pnote(G, t, `下剋上:${pName(G, pid)}さんと手札を交換`);
       say(G, `下剋上法。${pName(G, pid)}さんと${pName(G, t)}さんの手札が入れ替わりました。`, 'rev'); lawHit(G, 'gekokujo', pid);
       st(G, pid).gekokujo++; rl(G).geko = [pid, t];
       moment(G, pid, 9, `第${G.round}回、下剋上法で${pName(G, t)}さんと手札を入れ替えた`);
@@ -2146,6 +2163,7 @@ function actInner(G, pid, a, now) {
       if (a.t === 'give7') {
         const to = G.pending.to; G.hands[to] = cardSort(G.hands[to].concat(ids));
         if (ids.length) say(G, `7渡し。${pName(G, pid)}さんが${pName(G, to)}さんに${ids.length}枚渡しました。`, 'r-give7');
+        if (ids.length) markFresh(G, to, ids);   // 届いた札は手札の印だけで知らせる
       } else {
         G.pile.push(...ids);
         if (ids.length) say(G, `10捨て。${pName(G, pid)}さんが${ids.length}枚捨てました。`, 'r-drop10');
@@ -2182,7 +2200,7 @@ function actInner(G, pid, a, now) {
 
 function doPlay(G, pid, ids, now) {
   if (G.phase !== 'play' || G.turn !== pid) return false;
-  if (G.xlog) delete G.xlog[pid];
+  clearMine(G, pid);
   const hand = G.hands[pid];
   if (!ids.length || ids.some(c => !hand.includes(c)) || new Set(ids).size !== ids.length) return false;
   const ctx = makeCtx(G);
@@ -2357,6 +2375,7 @@ function predictNext(G) {
   return ifPass && ifPass === ifPlay ? ifPass : null;
 }
 function doPass(G, pid, now) {
+  if (G.pnote && G.phase === 'play' && G.turn === pid) delete G.pnote[pid];
   if (G.phase !== 'play' || G.turn !== pid) return false;
   {
     // 法律のせいで出せる札がなくなっていたなら、その法律が効いたことにする
@@ -2503,9 +2522,16 @@ const NEWS = {
     effect: () => '全員が、くじで選んだ札を1枚、次の席の人へ渡します。',
     apply: G => { const ids = G.players.map(p => p.id), cs = ids.map(id => pickOne(G, G.hands[id])); ids.forEach((id, i) => moveCard(G, id, ids[(i + 1) % ids.length], cs[i])); } },
 };
+/* 手札の出入りを本人に見せるための記録(どれも本人のスマホにだけ送る)
+   fresh:よそから来た札。その人が次に札を出すまで手札の中で印を付ける
+   pnote:手札に起きたことの一文。その人が次に札を出すかパスするまで手札の上に出す */
+function markFresh(G, pid, ids) { if (!ids || !ids.length) return; G.fresh = G.fresh || {}; G.fresh[pid] = (G.fresh[pid] || []).concat(ids); }
+function pnote(G, pid, text) { G.pnote = G.pnote || {}; G.pnote[pid] = text; }
+function clearMine(G, pid) { if (G.fresh) delete G.fresh[pid]; if (G.pnote) delete G.pnote[pid]; if (G.xlog) delete G.xlog[pid]; }
 function moveCard(G, from, to, c) {
   if (!c) return;
   if (G.newsMoves) G.newsMoves.push({ from, to, c });
+  markFresh(G, to, [c]);
   const i = G.hands[from].indexOf(c); if (i < 0) return;
   G.hands[from].splice(i, 1); G.hands[to].push(c);
   G.hands[from] = cardSort(G.hands[from]); G.hands[to] = cardSort(G.hands[to]);
@@ -3346,7 +3372,7 @@ function diagnose(G) {
       const ex = s.missEx && s.missed ? `第${s.missEx.round}回には、${s.missEx.strong ? `最強法で${RL[s.missEx.strong]}がいちばん強いので、` : ''}${s.missEx.rev ? '革命中の' : ''}場の${s.missEx.top}に${s.missEx.card}を出せば誰も返せなかったのに見送っています。` : '';
       const head = `全員の手札を見ると、切り札や8切りを使わずに場を取れる札を持っていた場面が${s.chance}回ありました。`;
       const body = !s.missed && s.took === s.chance ? 'そのすべてで札を出し、場を取っています。'
-        : !s.missed ? `見送りは一度もなく、そのうち${s.took}回はその札で場を取っています。`
+        : !s.missed ? `どの場面でも札を出し、そのうち${s.took}回はその札で場を取っています。`
         : `出して場を取ったのは${s.took}回、見送ったのは${s.missed}回です。`;
       add(1.4 + (s.missed / s.chance) * 1.5 + (s.took === s.chance ? 0.8 : 0), head + body + ex);
     }
@@ -3478,6 +3504,8 @@ function privView(G, pid) {
       v.prompt = G.pending.done[k] ? { type: 'xdone', to: pName(G, k), gave: x.got, got: G.pending.done[k] } : { type: 'xwait', n: x.n, to: pName(G, k) };
     }
   }
+  if (G.fresh && G.fresh[pid]) { const h = G.hands[pid] || []; const f = G.fresh[pid].filter(c => h.includes(c)); if (f.length) v.fresh = f; }
+  if (G.pnote && G.pnote[pid]) v.pnote = G.pnote[pid];
   if (G.phase === 'play' && G.xlog && G.xlog[pid]) { const x = G.xlog[pid]; v.xlog = { to: pName(G, x.to), gave: x.gave, got: x.got }; }
   // ニュース速報で手札が動いたとき:自分の札が何から何に変わったかは、本人にだけ見せる
   if (G.news && G.news.moves) {
@@ -4615,13 +4643,13 @@ function sideTag(pub, k) {
 }
 // いま効いたばかりの法律(数秒だけ光らせる)
 function lawHitNow(key) { return S.lh && S.lh.until > Date.now() && (key == null || S.lh.key === key) ? S.lh : null; }
-function lawsHtml(pub) {
+function lawsHtml(pub, exclude) {
   // 法律がないとき:まだ一つも決まっていないのか、失効・廃止でなくなったのかで書き分ける
   if (!pub.laws.length) return pub.round > 0 || pub.phase === 'enacted'
     ? `<div class="laws-none">${I.gavel()}<p>いま施行中の法律はありません。<br>回が終わるたびに、一つずつ決めます。</p></div>`
     : `<div class="laws-none">${I.gavel()}<p>法律はまだありません。<br>各回の前に一つずつ決めます。</p></div>`;
   const cand = pub.phase === 'repeal' && pub.pending && pub.pending.options ? pub.pending.options : null;
-  return pub.laws.map(l => `<div class="law ${S.newLawKey === l.key ? 'new' : ''} ${lawHitNow(l.key) ? 'hit' : ''} ${cand ? (cand.includes(l.key) ? 'cand' : 'nocand') : ''}"><span class="law-art">${I.law(l.key)}</span><div><div class="no">第${E.KANJI[l.no - 1]}条${l.hits ? `<span class="hits">適用 ${l.hits}回</span>` : ''}</div><div class="nm">${esc(l.name)}${sideTag(pub, l.key)}</div><div class="tx">${esc(l.text)}</div>${l.key === 'kaisan' && pub.kaisan ? `<div class="holder">解散の権利:${esc(pname(pub, pub.kaisan))}さん</div>` : ''}</div>${lawHitNow(l.key) ? '<span class="hitmark">適用</span>' : ''}</div>`).join('');
+  return pub.laws.filter(l => l.key !== exclude).map(l => `<div class="law ${S.newLawKey === l.key ? 'new' : ''} ${lawHitNow(l.key) ? 'hit' : ''} ${cand ? (cand.includes(l.key) ? 'cand' : 'nocand') : ''}"><span class="law-art">${I.law(l.key)}</span><div><div class="no">第${E.KANJI[l.no - 1]}条${l.hits ? `<span class="hits">適用 ${l.hits}回</span>` : ''}</div><div class="nm">${esc(l.name)}${sideTag(pub, l.key)}</div><div class="tx">${esc(l.text)}</div>${l.key === 'kaisan' && pub.kaisan ? `<div class="holder">解散の権利:${esc(pname(pub, pub.kaisan))}さん</div>` : ''}</div>${lawHitNow(l.key) ? '<span class="hitmark">適用</span>' : ''}</div>`).join('');
 }
 function remainMs(pub) { if (!pub.vote || pub.vote.remain == null) return 0; return Math.max(0, pub.vote.remain - (Date.now() - S.pubAt)); }
 function mmss(ms) { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
@@ -4684,7 +4712,8 @@ function newsHtml(pub) {
   const tv = S.view === 'tv', canGo = tv || (pub.mode === 'phone' && S.isHost);
   // 手札が動いた速報では、自分の札が何から何に変わったかを、本人のスマホにだけ出す(テレビには出さない)
   const nm = !tv && S.priv && S.priv.newsMine;
-  const mine = nm && nm.length ? `<p class="nw-mine">${[nm.filter(m => m.out).map(m => `${esc(m.who)}さんへ${esc(E.label(m.c))}`).join('、'), nm.filter(m => !m.out).map(m => `${esc(m.who)}さんから${esc(E.label(m.c))}`).join('、')].map((x, i) => x ? (i ? `${x}が届きました` : `あなたの手札から${x}が渡り`) : '').filter(Boolean).join('、')}。</p>` : '';
+  const cl = out => nm.filter(m => m.out === out).map(m => esc(E.label(m.c))).join('・');
+  const mine = nm && nm.length ? `<p class="nw-mine">${cl(true) ? `<b><span>渡した札</span>${cl(true)}</b>` : ''}${cl(false) ? `<b><span>届いた札</span>${cl(false)}</b>` : ''}</p>` : '';
   const act = canGo ? '<button class="btn main" data-act="news-ok">続ける</button>'
     : `<p class="nw-wait">${pub.mode === 'phone' ? '議場を開いた人が「続ける」を押すと進みます。' : 'テレビの「続ける」で進みます。'}</p>`;
   return `<div class="news-back ${tv ? 'tv' : 'ph'}"><div class="news" role="dialog" aria-label="ニュース速報">
@@ -4765,7 +4794,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button>${histLoad().length ? '<button class="link" data-act="hist-open">歴代内閣</button>' : ''}</div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード:同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1202-0829</p>
+    <p class="ver">版 1202-1121</p>
   </div>`;
 }
 
@@ -4905,8 +4934,8 @@ function tvSide(pub) {
   const c = pub.cfg;
   if (pub.phase === 'lobby') {
     const steps = c.lawsOn
-      ? [`会期は${roundsText(c)}。ふつうの大富豪を一回ずつ遊びます。`, '各回の前に法案が三つ出て、大富豪が一つを「重要法案」に指定します。', '三つから一つを投票で決めます。大富豪は2票(重要法案なら3票)、ほかは1票。同数なら大貧民が決めます。', `法律は${E.KANJI[c.maxLaws - 1]}つまで。${c.rev ? '革命を起こした人は、法律を一つ選んで廃止できます。' : ''}`, '最後に、遊び方から今夜の本性を診断します。']
-      : [`会期は${roundsText(c)}。ふつうの大富豪を遊びます。`, '今夜は法律を作りません(設定で切り替えられます)。', '最後に、遊び方から今夜の本性を診断します。'];
+      ? ['ふつうの大富豪を一回ずつ遊び、合計点を競います。', '各回の前に法案が三つ出て、大富豪が一つを「重要法案」に指定します。', '三つから一つを投票で決めます。大富豪は2票(重要法案なら3票)、ほかは1票。同数なら大貧民が決めます。', `法律は${E.KANJI[c.maxLaws - 1]}つまで。${c.rev ? '革命を起こした人は、法律を一つ選んで廃止できます。' : ''}`, '最後に、遊び方から今夜の本性を診断します。']
+      : ['ふつうの大富豪を一回ずつ遊び、合計点を競います。', '今夜は法律を作りません(設定で切り替えられます)。', '最後に、遊び方から今夜の本性を診断します。'];
     return `<aside class="tv-side doc"><div class="laws-h">議事の流れ</div><div class="side-in"><ol class="howto">${steps.map(t => `<li>${t}</li>`).join('')}</ol></div></aside>`;
   }
   return `<aside class="tv-side doc"><div class="laws-h">現行法<span>${pub.laws.length}/${c.maxLaws}</span></div><div class="side-in ${pub.openHand && pub.phase === 'play' ? 'compact' : ''}">${openHandHtml(pub)}${c.lawsOn ? lawsHtml(pub) : '<p class="laws-none">今夜は法律を作らない設定です。</p>'}</div>
@@ -4965,7 +4994,7 @@ function vTv(pub) {
   if (S.showTypes) return vTypes(pub);
   if (pub.phase === 'lobby') return vTvLobby(pub);
   if (pub.phase === 'brief') return sheet(pub, vTvBrief(pub), true);
-  if (pub.phase === 'roundEnd') return sheet(pub, `<div class="eyebrow">${pub.last ? `最終回(第${pub.round}回)本会議の結果` : `第${pub.round}回 本会議の結果${pub.cfg.rounds ? `(会期 全${pub.cfg.rounds}回)` : ''}`}${x2Text(pub.results[0]) ? '　' + x2Text(pub.results[0]) : ''}</div><div class="big">大富豪は${esc(pname(pub, pub.order[0]))}さん</div>${resultsTable(pub)}${standingHtml(pub)}${commentHtml(pub)}${pub.cfg.lawsOn ? '' : exchangePlan(pub)}`);
+  if (pub.phase === 'roundEnd') return sheet(pub, `<div class="eyebrow">${pub.last ? `最終回(第${pub.round}回)本会議の結果` : `第${pub.round}回 本会議の結果${pub.cfg.rounds ? `(会期 全${pub.cfg.rounds}回)` : ''}`}${x2Text(pub.results[0]) ? '　' + x2Text(pub.results[0]).replace('最終回のため', '') : ''}</div><div class="big">大富豪は${esc(pname(pub, pub.order[0]))}さん</div>${resultsTable(pub)}${standingHtml(pub)}${commentHtml(pub)}${pub.cfg.lawsOn ? '' : exchangePlan(pub)}`);
   if (pub.phase === 'mark') return sheet(pub, vTvMark(pub));
   if (pub.phase === 'vote') return sheet(pub, vTvVote(pub));
   if (pub.phase === 'enacted') return sheet(pub, vTvEnacted(pub));
@@ -5085,9 +5114,9 @@ function exchangePlan(pub) {
   const row = (hi, lo, k) => {
     const [from, to] = rev ? [hi, lo] : [lo, hi];
     // 選ぶ側(to)が先に好きな札を渡し、そのあとで相手(from)のいちばん強い札が届く
-    return `<li><span class="w">${who(to)}</span><span class="k">好きな札${k}枚</span><span class="ar">⇄</span><span class="w">${who(from)}</span><span class="k">強い札${k}枚</span><span class="rt">(左が先に選ぶ)</span></li>`;
+    return `<li><span class="g"><span class="w">${who(to)}</span> <span class="k">好きな札${k}枚</span></span><span class="ar">⇄</span><span class="g"><span class="w">${who(from)}</span> <span class="k">強い札${k}枚</span></span></li>`;
   };
-  return `<div class="xplan"><p class="xh">次の回のカード交換${rev ? '(政権交代法で向きが逆)' : ''}</p><ul>${row(0, n - 1, k0)}${row(1, n - 2, k1)}</ul></div>`;
+  return `<div class="xplan"><p class="xh">次の回のカード交換${rev ? '(政権交代法で向きが逆)' : ''}　左の人が先に選んで渡します</p><ul>${row(0, n - 1, k0)}${row(1, n - 2, k1)}</ul></div>`;
 }
 function vTvEnacted(pub) {
   const v = pub.vote;
@@ -5115,7 +5144,7 @@ function vTvDiag(pub) {
   if (step === 0) {
     const fin = pub.final || [];
     return `<div class="pm-head">${I.chair()}<div><div class="eyebrow">閉会 ― 総合成績と${pub.cabinetNo ? `第${pub.cabinetNo}代の` : ''}首班指名</div><div class="big">今夜の総理大臣は${esc(pname(pub, fin[0] && fin[0].id))}さん</div></div></div>
-      <div class="final-wrap ${(pub.scenes || []).length ? 'two' : ''}"><table class="final">${fin.map((r, i) => `<tr style="animation:rowin .5s ${i * 0.15}s both"><td class="crown">${i === 0 ? I.rank('大富豪') : ''}</td><td>${i + 1}位</td><td>${pdot(pub, r.id)}${esc(pname(pub, r.id))}</td><td class="sub">大富豪 ${r.tops}回</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>${scenesHtml(pub)}</div>`;
+      <div class="final-wrap ${(pub.scenes || []).length ? 'two' : ''}"><table class="final">${fin.map((r, i) => `<tr style="animation:rowin .5s ${i * 0.15}s both"><td class="crown">${i === 0 ? I.rank('大富豪') : ''}</td><td>${i + 1}位</td><td>${pdot(pub, r.id)}${esc(pname(pub, r.id))}</td><td class="sub">${r.tops ? `大富豪 ${r.tops}回` : ''}</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>${scenesHtml(pub)}</div>`;
   }
   if (step > n) {
     // 組閣の記念写真のように、全員を一列に並べる。人物は背景を抜いた絵で、金の線の上に立たせる
@@ -5219,7 +5248,7 @@ function vPhone(pub, priv) {
   switch (pub.phase) {
     case 'lobby': {
       const joinUrl = baseUrl() + '?room=' + pub.code + (LOCAL ? '&local=1' : '');
-      body = `<div class="panel">${S.isHost ? `<div class="qrbox phq">${QR.svg(joinUrl, '#1f1a15', '#f4ecda')}</div>` : heroFan()}<h2>議場 ${esc(pub.code)}</h2><p>${S.isHost ? 'QRコードを読み取るか、「議場に入る」でこの4文字を入れて参加します。' : 'みんながそろうまで待ちます。'}</p>
+      body = `<div class="panel">${S.isHost ? `<div class="qrbox phq">${QR.svg(joinUrl, '#1f1a15', '#f4ecda')}</div>` : heroFan()}${S.isHost ? `<h2>議場 ${esc(pub.code)}</h2><p>QRコードを読み取るか、「議場に入る」でこの4文字を入れて参加します。</p>` : '<h2>みんながそろうまで待ちます</h2>'}
         <table class="mini-table">${pub.players.map(p => `<tr><td>${pdot(pub, p)}${esc(p.name)}</td><td>${p.cpu ? (p.persona ? esc(p.persona.label) : '') : p.id === S.pid ? 'あなた' : ''}</td></tr>`).join('')}</table></div>`;
       if (isLeader && S.showCfg) { body = `<div class="panel"><h2>ルールと法律の設定</h2>${cfgHtml(pub)}</div>`; bar = '<div class="ph-bar one"><button class="btn main" data-act="cfg-close">決めた</button></div>'; break; }
       body += `<p class="ph-note" style="margin-top:12px">${esc(cfgSummary(pub.cfg))}</p>`;
@@ -5237,7 +5266,9 @@ function vPhone(pub, priv) {
       body = pub.phase === 'roundEnd'
         ? `<div class="panel"><h2>${pub.last ? '最終回' : `第${pub.round}回`} 本会議の結果</h2>${mine ? `<p>あなたは${mine.title}。${sgn(mine.pts)}点${mine.x2 ? `(${mine.x2 === 'law' ? '倍点法' : '最終回'}で二倍)` : ''}${(mine.adj || []).map(a => `(${esc(a.name)}で+${a.d})`).join('')}${mine.news ? `(ニュース速報で${sgn(mine.news)})` : ''}、合計${mine.total}点です。</p>` : ''}<table class="mini-table">${pub.results.map((r, i) => `<tr><td>${i + 1}. ${pdot(pub, r.id)}${esc(pname(pub, r.id))}</td><td>${rankTag(r.title)}　${sgn(r.pts)}点<small class="tot">計${r.total}点</small></td></tr>`).join('')}</table>${commentHtml(pub)}${pub.cfg.lawsOn ? '' : exchangePlan(pub)}</div>`
         : phEnacted(pub);
-      if (pub.cfg.lawsOn) body += `<div class="lawlist"><div class="doc">${lawsHtml(pub)}</div></div>`;
+      // 可決の画面では、新しい法律は上の見出しで条文まで見せるので、下の一覧には残りの法律だけを出す
+      const exclude = pub.phase === 'enacted' && pub.vote && pub.vote.result;
+      if (pub.cfg.lawsOn && !(exclude && !pub.laws.some(l => l.key !== exclude))) body += `${exclude ? '<p class="small lawlist-h">ほかの現行法</p>' : ''}<div class="lawlist"><div class="doc">${lawsHtml(pub, exclude)}</div></div>`;
       if (isLeader) bar = `<div class="ph-bar pair">${ctl.replace('今夜はここまで(閉会して診断へ)', '今夜はここまで')}</div>`;
       break;
     }
@@ -5254,7 +5285,7 @@ function vPhone(pub, priv) {
       const mine = priv && priv.myVote;
       const top0 = !!pub.order && pub.order[0] === S.pid;
       body = `<div class="panel"><div class="vote-row"><h2>採決</h2><span class="ph-timer">${pub.vote.voted.length}/${pub.players.length}票</span></div>
-        <p>${!pub.order ? '最初の採決です。まだ階級がないので、全員1票です。' : top0 ? `あなたは大富豪なので2票です。${pub.vote.marked ? '重要法案に入れると3票になります。' : ''}` : pub.order && pub.order[pub.order.length - 1] === S.pid ? '1票です。同数のときは、あなたの票で決まります。' : '1票です。'}開票までなら入れ直せます。全員が入れるか、主催者が締め切ると開票です。</p>
+        <p>${!pub.order ? '最初の採決です。まだ階級がないので、全員1票です。' : top0 ? `あなたは大富豪なので2票です。${pub.vote.marked ? '重要法案に入れると3票になります。' : ''}` : pub.order && pub.order[pub.order.length - 1] === S.pid ? '同数のときは、あなたの票で決まります。' : ''}開票までなら入れ直せます。全員が入れるか、主催者が締め切ると開票です。</p>
         <div class="opts">${pub.vote.options.map(k => optHtml(pub, k, (S.choice || mine) === k, false, k === pub.vote.marked)).join('')}</div>
         <p class="ph-note" style="margin-top:12px">${mine ? `「${esc(pub.lawInfo[mine].name)}」に投票しました。` : ''}</p></div>`;
       bar = `<div class="ph-bar ${isLeader ? '' : 'one'}">${isLeader ? controls(pub, true).replace('btn main', 'btn') : ''}<button class="btn main" data-act="vote" ${S.choice ? '' : 'disabled'}>${(() => { const w = !pub.order ? 1 : top0 ? (S.choice && S.choice === pub.vote.marked ? 3 : 2) : 1; return isLeader ? `投票する(${w}票)` : `この法案に投票する(${w}票)`; })()}</button></div>`;
@@ -5265,11 +5296,11 @@ function vPhone(pub, priv) {
       // 首班指名:総合順位と今夜の総理大臣(テレビがないスマホだけの遊び方でも、ここで最終順位を確かめられる)
       const fin = pub.final || [];
       body = `<div class="panel ph-final"><p class="small" style="color:var(--gold)">閉会 ― 総合成績と${pub.cabinetNo ? `第${pub.cabinetNo}代の` : ''}首班指名</p><div class="pm-head">${I.chair()}<div><p class="pm-k">今夜の総理大臣</p><h2>${esc(pname(pub, fin[0] && fin[0].id))}さん</h2></div></div>
-        <table class="mini-table fin">${fin.map((r, i) => `<tr class="${r.id === S.pid ? 'me' : ''}"><td class="rk">${i + 1}位</td><td class="nm">${pdot(pub, r.id)}${esc(pname(pub, r.id))}${r.id === S.pid ? '<small>あなた</small>' : ''}</td><td class="tp">大富豪${r.tops}回</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>${scenesHtml(pub)}</div>
+        <table class="mini-table fin">${fin.map((r, i) => `<tr class="${r.id === S.pid ? 'me' : ''}"><td class="rk">${i + 1}位</td><td class="nm">${pdot(pub, r.id)}${esc(pname(pub, r.id))}${r.id === S.pid ? '<small>あなた</small>' : ''}</td><td class="tp">${r.tops ? `大富豪${r.tops}回` : ''}</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>${scenesHtml(pub)}</div>
         <div class="panel ph-diag">${typeCard(d)}<p class="small">今夜のあなたは(総合${d.place}位・${d.pts}点)</p><div class="ty">${esc(d.name)}</div>
         <div class="sb">${esc(d.catch)}</div><button class="btn diag-save" data-act="diag-img">結果を画像で保存・送る</button>
         ${axesHtml(d)}<p class="ds">${esc(d.desc)}</p>
-        <h3>今夜の立ち回り</h3>${d.summary ? `<p class="dx-sum">${esc(d.summary)}</p>` : ''}<div class="dx-an">${d.analysis.map(t => `<div>${esc(t)}</div>`).join('')}</div>
+        <h3>今夜の立ち回り</h3>${d.summary ? `<p class="dx-sum">${esc(d.summary)}</p>` : ''}<div class="dx-an">${d.analysis.slice(0, -1).map(t => `<div>${esc(t)}</div>`).join('')}</div>
         ${d.moment ? `<div class="mo"><span class="k">決め手になった場面</span>${esc(d.moment)}</div>` : ''}
         <h3>強みと気をつけたい点</h3><p class="ds">${esc(d.strong)}<br>${esc(d.weak)}</p>
         <h3>相性</h3><p class="ds">相性のいいタイプは「${esc(d.match.name)}」、手ごわい相手は「${esc(d.rival.name)}」です。</p></div>`;
@@ -5299,8 +5330,8 @@ function optHtml(pub, k, on, ro, marked) {
 function phEnacted(pub) {
   const v = pub.vote;
   if (!v || !v.result) return '<div class="panel"><h2>新しい法案はありません</h2></div>';
-  return `<div class="panel enacted"><span class="opt-art">${I.law(v.result)}</span>${stamp('可決')}<h2>${esc(pub.lawInfo[v.result].name)}</h2>
-    <p>${v.options.map(k => `${esc(pub.lawInfo[k].name)} ${v.counts[k]}票`).join('、')}${v.expired ? `。「${esc(v.expired)}」は失効しました` : ''}。</p>${v.quip ? `<p class="quip">${esc(v.quip)}</p>` : ''}</div>${exchangePlan(pub)}`;
+  return `<div class="panel enacted"><span class="opt-art">${I.law(v.result)}</span>${stamp('可決')}<h2>${esc(pub.lawInfo[v.result].name)}</h2>${pub.lawInfo[v.result].text ? `<p class="law-tx">${esc(pub.lawInfo[v.result].text)}</p>` : ''}
+    <p class="small">${v.options.map(k => `${esc(pub.lawInfo[k].name)} ${v.counts[k]}票`).join('、')}${v.expired ? `。「${esc(v.expired)}」は失効しました` : ''}。</p>${v.quip ? `<p class="quip">${esc(v.quip)}</p>` : ''}</div>${exchangePlan(pub)}`;
 }
 // 情報公開法:大富豪の手札を見せる
 function openHandHtml(pub) {
@@ -5331,12 +5362,13 @@ function fanHtml(hand, pub, tap, hint) {
   const cards = hand.map((id, i) => {
     const p = L.pos(i);
     const sel = S.sel.has(id);
-    return cardHtml(id, { tap, sel, fate: pub.fate === id, style: `--cw:${L.cw}px;left:${p.x}px;--r:${p.r}deg;--y:${p.y}px;z-index:${i + 1};--d:${i}` });
+    return cardHtml(id, { tap, sel, fate: pub.fate === id, cls: S.freshSet && S.freshSet.has(id) ? 'fresh' : '', style: `--cw:${L.cw}px;left:${p.x}px;--r:${p.r}deg;--y:${p.y}px;z-index:${i + 1};--d:${i}` });
   }).join('');
   return `<div class="fan-hint">${hint || '&nbsp;'}</div><div class="fan ${tap ? 'live' : ''} ${S.dealAnim ? 'deal' : ''}" style="--cw:${L.cw}px">${cards}</div>`;
 }
 function phPlay(pub, priv, m) {
   const hand = priv ? priv.hand : [];
+  S.freshSet = new Set(priv && priv.fresh || []);   // よそから来た札(次に札を出すまで印を付ける)
   const prompt = priv && priv.prompt;
   const f = pub.field;
   S.sel.forEach(id => { if (!hand.includes(id)) S.sel.delete(id); });
@@ -5355,7 +5387,7 @@ function phPlay(pub, priv, m) {
     tapMode = false;
   } else if (prompt && prompt.type === 'xdone') {
     title = 'カードを交換しました';
-    note = `${esc(prompt.to)}さんに${prompt.gave.map(id => esc(E.label(id))).join('、')}を渡し、${prompt.got.map(id => esc(E.label(id))).join('、')}を受け取りました。`;
+    note = `渡した札 ${prompt.gave.map(id => esc(E.label(id))).join('・')}　届いた札 ${prompt.got.map(id => esc(E.label(id))).join('・')}`;
     tapMode = false;
   } else if (prompt && prompt.type === 'param') {
     return { body: phParam(pub, prompt), bar: `<div class="ph-bar one"><button class="btn main" data-act="param" ${S.choice != null && prompt.options.map(String).includes(String(S.choice)) ? '' : 'disabled'}>これに決める</button></div>` };
@@ -5409,7 +5441,8 @@ function phPlay(pub, priv, m) {
   }
   S.canPlay = canPlay && myTurn;
   // カード交換の結果:各自が最初の札を出すまで、手札のすぐ上に出しておく
-  if (priv && priv.xlog && pub.phase === 'play') { const x = priv.xlog; hint = `交換:${esc(x.to)}さんに${x.gave.map(id => esc(E.label(id))).join('・')}を渡し、${x.got.map(id => esc(E.label(id))).join('・')}を受け取りました`; }
+  // 手札が丸ごと替わったとき(手札回し・下剋上)だけ、手札の上に短く出す。よそから来た札は、札の印だけで知らせる
+  if (priv && priv.pnote && pub.phase === 'play') hint = esc(priv.pnote);
   // 場の状態の札(革命中・縛りなど)は、出した人の名前の欄に入れると縦に積み重なって場の枠からはみ出すので、枠の下の段に横一列で並べる
   const finfo = `<div class="info">${f.topIds.length ? `<b>${esc(pname(pub, f.topPid))}さん</b><br>${esc(E.describe(f.top))}` : '場は空です'}</div><button class="chips cheat-open" data-act="cheat" aria-label="ルール早見を開く">${fieldInfo(pub)}<span class="chip q">ルール早見</span></button>`;
   // 手番の順:今操作している人を真ん中に置き、左に直前の人、右にこれからの人を回る向きの順に並べる
