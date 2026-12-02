@@ -1326,6 +1326,8 @@ p,.sub,.small{text-wrap:pretty}
 /* スマホの可決の画面:新しい法律の条文を見出しの下に。下の一覧は「ほかの現行法」 */
 .panel.enacted .law-tx{margin:.5em 0 .7em;line-height:1.85}
 .lawlist-h{margin:18px 4px 6px;color:var(--sub)}
+/* 座席の「〇〇法 適用」:法律名が長くても一行に収める */
+.tv-p.seat .lhs{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 </style>
 <script>
@@ -1398,16 +1400,16 @@ const LAWS = {
     text: () => '同じ数字を三枚出したときも、革命が起きる。革命が起きると、この法律は失効する。' },
   // 階級に効く法律。side:1は上の階級に、-1は下の階級に有利
   jono:     { w: 1, side: 1, name: () => '上納法',
-    text: () => 'カード交換を三枚ずつにする。大富豪が好きな札を三枚選んで渡し、大貧民はいちばん強い札を三枚渡す。富豪と貧民の交換は変わらない。' },
+    text: () => 'カード交換を三枚ずつとする。大富豪が好きな札を三枚選んで渡し、大貧民はいちばん強い札を三枚渡す。富豪と貧民の交換は、これまでどおりとする。' },
   kyuhin:   { w: 1, side: -1, name: () => '救貧法',
-    text: () => 'カード交換で、大貧民と大富豪が渡す札を一枚ずつにする。富豪と貧民の交換は変わらない。' },
+    text: () => 'カード交換で、大貧民と大富豪が渡す札を一枚ずつとする。富豪と貧民の交換は、これまでどおりとする。' },
   genzei:   { w: 1, side: 1, name: () => '大富豪減税法',
     text: () => '大富豪は、回の終わりに得点を二点多く受け取る。' },
   hosho:    { w: 1, side: -1, name: () => '最低保障法',
     text: () => '貧民と大貧民は、回の終わりに得点を一点多く受け取る。' },
   // 場を一変させる時限立法(次の一回だけ。終わると失効)。最初の採決には出さない(第1回には交換も大富豪もないため)
   seiken:   { w: 0.6, side: -1, once: true, name: () => '政権交代法',
-    text: () => '次の回に限り、カード交換を逆向きにする。大貧民と貧民が好きな札を選んで渡し、大富豪と富豪はいちばん強い札を渡す。回が終わると失効する。' },
+    text: () => '次の回に限り、カード交換を逆向きとする。大貧民と貧民が好きな札を選んで渡し、大富豪と富豪はいちばん強い札を渡す。回が終わると失効する。' },
   koukai:   { w: 0.6, side: -1, once: true, name: () => '情報公開法',
     text: () => '次の回に限り、大富豪の手札を全員に公開する。回が終わると失効する。' },
   // 平民に有利な法律(mid)。平民がいる5人以上のときだけ、第2回以降の候補に出す
@@ -1890,7 +1892,7 @@ function lawHit(G, key, pid, text) {
   const lg = rl(G); lg.hits = lg.hits || {}; lg.hits[key] = (lg.hits[key] || 0) + 1;
   if (pid) { lg.hitP = lg.hitP || {}; (lg.hitP[key] = lg.hitP[key] || []).push(pid); }
   G.lawHit = { key, pid: pid || null, n: (G.lawHit ? G.lawHit.n : 0) + 1 };
-  if (text) say(G, `第${KANJI[lawNo(G, l) - 1]}条 適用。${text}`);
+  if (text) { const ln = LAWS[l.key].name(l.param); say(G, text.includes(ln) ? text : `${ln}を適用。${text}`); }   // 文に法律名があれば重ねない
 }
 /* 革命による廃止:三枚革命法は自動で失効し、ほかは革命を起こした人が一つ選んで廃止する。
    回の初めに効き終わった一回限りの法律(政権交代法・逆転開会法)は、消しても意味がないので選べない。
@@ -2124,7 +2126,7 @@ function actInner(G, pid, a, now) {
       const opts = paramOptions(G, law.key);
       if (!opts.includes(a.v)) return false;
       law.param = a.v;
-      say(G, `第${lawNo(G, law)}条を「${LAWS[law.key].name(a.v)}」と定めました。`, 'law');
+      say(G, `「${LAWS[law.key].name(a.v)}」と定めました。`, 'law');
       afterExchange(G, now); return true;
     }
     case 'play': return doPlay(G, pid, a.ids || [], now);
@@ -4649,7 +4651,7 @@ function lawsHtml(pub, exclude) {
     ? `<div class="laws-none">${I.gavel()}<p>いま施行中の法律はありません。<br>回が終わるたびに、一つずつ決めます。</p></div>`
     : `<div class="laws-none">${I.gavel()}<p>法律はまだありません。<br>各回の前に一つずつ決めます。</p></div>`;
   const cand = pub.phase === 'repeal' && pub.pending && pub.pending.options ? pub.pending.options : null;
-  return pub.laws.filter(l => l.key !== exclude).map(l => `<div class="law ${S.newLawKey === l.key ? 'new' : ''} ${lawHitNow(l.key) ? 'hit' : ''} ${cand ? (cand.includes(l.key) ? 'cand' : 'nocand') : ''}"><span class="law-art">${I.law(l.key)}</span><div><div class="no">第${E.KANJI[l.no - 1]}条${l.hits ? `<span class="hits">適用 ${l.hits}回</span>` : ''}</div><div class="nm">${esc(l.name)}${sideTag(pub, l.key)}</div><div class="tx">${esc(l.text)}</div>${l.key === 'kaisan' && pub.kaisan ? `<div class="holder">解散の権利:${esc(pname(pub, pub.kaisan))}さん</div>` : ''}</div>${lawHitNow(l.key) ? '<span class="hitmark">適用</span>' : ''}</div>`).join('');
+  return pub.laws.filter(l => l.key !== exclude).map(l => `<div class="law ${S.newLawKey === l.key ? 'new' : ''} ${lawHitNow(l.key) ? 'hit' : ''} ${cand ? (cand.includes(l.key) ? 'cand' : 'nocand') : ''}"><span class="law-art">${I.law(l.key)}</span><div>${l.hits ? `<div class="no"><span class="hits">適用 ${l.hits}回</span></div>` : ''}<div class="nm">${esc(l.name)}${sideTag(pub, l.key)}</div><div class="tx">${esc(l.text)}</div>${l.key === 'kaisan' && pub.kaisan ? `<div class="holder">解散の権利:${esc(pname(pub, pub.kaisan))}さん</div>` : ''}</div>${lawHitNow(l.key) ? '<span class="hitmark">適用</span>' : ''}</div>`).join('');
 }
 function remainMs(pub) { if (!pub.vote || pub.vote.remain == null) return 0; return Math.max(0, pub.vote.remain - (Date.now() - S.pubAt)); }
 function mmss(ms) { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
@@ -4771,7 +4773,7 @@ function vHist() {
   const list = h.map(r => {
     const pm = r.players[0], others = r.players.slice(1).map(p => esc(p.name)).join('、');
     return `<li class="hr"><span class="hr-art">${pm.type ? I.typeArt(pm.type) : ''}</span><div class="hr-main">
-      <div class="hr-no"><b>第${r.no}代</b><span>${jDate(r.at)}</span></div>
+      <div class="hr-no"><b>${daiNo(r.no)}</b><span>${jDate(r.at)}</span></div>
       <div class="hr-pm">${esc(pm.name)}<small>${esc(pm.tname)}・${pm.pts}点</small></div>
       <div class="hr-sub">${r.players.length}人・${r.rounds}回${r.laws ? '' : '・法律なし'}${others ? `/${others}` : ''}</div></div></li>`;
   }).join('');
@@ -4794,7 +4796,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button>${histLoad().length ? '<button class="link" data-act="hist-open">歴代内閣</button>' : ''}</div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード:同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1202-1121</p>
+    <p class="ver">版 1202-1228</p>
   </div>`;
 }
 
@@ -4885,7 +4887,7 @@ function controls(pub, compact) {
       const last = briefPages(pub).length - 1, st = Math.min(pub.brief, last);
       return (st < last ? b('brief-next', '次へ', true) : b('begin', '開会する', true)) + b('brief-back', '戻る', false, st === 0) + (st < last ? b('begin', '説明を飛ばして開会') : '');
     }
-    case 'vote': return b('close-vote', '採決を締め切る', true, !pub.vote.voted.length);
+    case 'vote': return b('close-vote', '投票を締め切る', true, !pub.vote.voted.length);
     case 'roundEnd': return pub.last ? b('finish', '閉会する(首班指名と診断へ)', true) : b('next', pub.cfg.lawsOn ? '法案の審議へ' : '次の本会議へ', true) + b('rules-open', 'ルールを変える') + b('finish', '今夜はここまで(閉会して診断へ)');
     case 'enacted': return pub.round === 0 ? b('next', '第1回本会議を開く', true) : b('next', '次の本会議へ', true) + b('rules-open', 'ルールを変える') + b('finish', '今夜はここまで(閉会して診断へ)');
     case 'diag': return compact ? b('types-open', '16タイプの一覧') + b('again', '同じ顔ぶれでもう一度') : b('diag-next', S.diagStep === 0 ? '診断の発表へ' : S.diagStep <= n ? (S.diagStep < n ? '次の人' : '全員の結果') : '最初から', true) + b('types-open', '16タイプの一覧') + b('again', '同じ顔ぶれでもう一度');
@@ -4915,10 +4917,10 @@ function briefPages(pub) {
   const locs = E.LOCAL_RULES.filter(r => c[r.key]);
   if (locs.length) P.push({ t: '今夜のローカルルール', h: `<div class="bgrid" style="--n:3">${locs.map(r => item('', r.name, r.text + '。')).join('')}</div>` });
   if (c.lawsOn) P.push({ t: '立法の手続き', roomy: true, h: `<div class="bgrid" style="--n:4">
-    ${item(I.medal('<path class="w" d="M14 12h36v40H14z"/><path d="M20 22h24M20 30h24M20 38h16"/>'), '一 三つの法案', '各回の前に、くじで選ばれた法案が三つ出ます。大富豪・平民・貧民のどれかに有利なものが多く、階級で損得が分かれます。')}
+    ${item(I.medal('<path class="w" d="M14 12h36v40H14z"/><path d="M20 22h24M20 30h24M20 38h16"/>'), '一 三つの法案', '各回の前に、くじで選ばれた法案が三つ提出されます。大富豪・平民・貧民のどれかに有利なものが多く、階級で損得が分かれます。')}
     ${item(I.medal('<path class="w" d="M14 12h36v40H14z"/><path d="M20 22h24M20 30h12"/><path class="g" d="M40 32l3 6.2 6.8 1-4.9 4.8 1.2 6.8-6.1-3.2-6.1 3.2 1.2-6.8-4.9-4.8 6.8-1z"/>'), '二 大富豪が指定', '大富豪は三つのうち一つを「重要法案」に指定できます。その案に入れると、大富豪の票は3票です。')}
     ${item(I.medal('<path class="w" d="M16 26h32v24H16z"/><path class="g" d="M24 10h16v20H24z"/><path d="M22 26h20"/>'), '三 全員で投票', `大富豪は2票(重要法案なら3票)、ほかは1票。同数なら大貧民が決めます。最初の採決だけは全員1票で、同数ならくじです。根回しは自由です。`)}
-    ${item(I.medal('<path class="a" d="M14 18h36v28H14z" opacity=".15"/><path class="as" d="M14 18h36v28H14z" stroke-width="2.4"/><path d="M22 32h20"/>'), '四 可決', `可決した法律は次の回から施行。上限は${E.KANJI[c.maxLaws - 1]}つで、超えると古いものから失効します。「一回限り」の法律は1回で失効。${c.rev ? '革命が起きると、法律を一つ廃止できます。' : ''}`)}</div>` });
+    ${item(I.medal('<path class="a" d="M14 18h36v28H14z" opacity=".15"/><path class="as" d="M14 18h36v28H14z" stroke-width="2.4"/><path d="M22 32h20"/>'), '四 可決', `成立した法律は次の回から施行。上限は${E.KANJI[c.maxLaws - 1]}つで、超えると古いものから失効します。「一回限り」の法律は1回で失効。${c.rev ? '革命が起きると、法律を一つ廃止できます。' : ''}`)}</div>` });
   P.push({ t: '得点と診断', h: `<p style="font-size:1.15em">回ごとに、階級に応じて得点が入ります。</p><div class="ptable">${Object.entries(E.POINTS).map(([k, v]) => `<div>${rankTag(k)}<b>${v}点</b></div>`).join('')}</div>
     <p style="font-size:1.15em;margin:.6em 0 1.4em">${c.rounds ? `会期は全${c.rounds}回。最終回のあと、または途中で「今夜はここまで」を押すと閉会します。` : '「今夜はここまで」を押すと閉会します。'}閉会後は、総合順位の発表と、一人ずつの本性診断です。${c.rounds && c.lastx2 ? '<br><b>最終回は得点二倍です。</b>' : ''}${c.lawsOn && c.laws.double ? '<br>倍点法が通ると、次の1回も得点二倍です(最終回とは重ねません)。' : ''}</p>
     <div class="bgrid" style="--n:4">${E.AXES.map(ax => item('', `${ax.lc}・${ax.rc}`, `${ax.l}か、${ax.r}か。`)).join('')}</div>` });
@@ -4934,7 +4936,7 @@ function tvSide(pub) {
   const c = pub.cfg;
   if (pub.phase === 'lobby') {
     const steps = c.lawsOn
-      ? ['ふつうの大富豪を一回ずつ遊び、合計点を競います。', '各回の前に法案が三つ出て、大富豪が一つを「重要法案」に指定します。', '三つから一つを投票で決めます。大富豪は2票(重要法案なら3票)、ほかは1票。同数なら大貧民が決めます。', `法律は${E.KANJI[c.maxLaws - 1]}つまで。${c.rev ? '革命を起こした人は、法律を一つ選んで廃止できます。' : ''}`, '最後に、遊び方から今夜の本性を診断します。']
+      ? ['ふつうの大富豪を一回ずつ遊び、合計点を競います。', '各回の前に法案が三つ提出され、大富豪が一つを「重要法案」に指定します。', '三つから一つを投票で決めます。大富豪は2票(重要法案なら3票)、ほかは1票。同数なら大貧民が決めます。', `法律は${E.KANJI[c.maxLaws - 1]}つまで。${c.rev ? '革命を起こした人は、法律を一つ選んで廃止できます。' : ''}`, '最後に、遊び方から今夜の本性を診断します。']
       : ['ふつうの大富豪を一回ずつ遊び、合計点を競います。', '今夜は法律を作りません(設定で切り替えられます)。', '最後に、遊び方から今夜の本性を診断します。'];
     return `<aside class="tv-side doc"><div class="laws-h">議事の流れ</div><div class="side-in"><ol class="howto">${steps.map(t => `<li>${t}</li>`).join('')}</ol></div></aside>`;
   }
@@ -5008,7 +5010,7 @@ function vTv(pub) {
   const players = pub.players.map((p, i) => {
     // 上がった人は2行目に「1抜け」などを出すので、3行目は空ける(同じことを二度書かない)
     const lh = lawHitNow(), lhit = lh && lh.pid === p.id;
-    const st = lhit ? `<span class="lhs">第${E.KANJI[(pub.laws.find(l => l.key === lh.key) || { no: 1 }).no - 1]}条 適用</span>` : p.out ? '' : p.passed ? 'パス' : pub.turn === p.id ? '考え中' : (f.topPid === p.id && f.topIds.length) ? '<span class="lp">場の札</span>' : '';
+    const st = lhit ? `<span class="lhs">${esc(pub.lawInfo[lh.key] ? pub.lawInfo[lh.key].name : '')} 適用</span>` : p.out ? '' : p.passed ? 'パス' : pub.turn === p.id ? '考え中' : (f.topPid === p.id && f.topIds.length) ? '<span class="lp">場の札</span>' : '';
     const x = 50 + RX * Math.cos(ang(i)), y = 50 + RY * Math.sin(ang(i));
     return `<div data-pid="${esc(p.id)}" class="tv-p seat ${pub.turn === p.id ? 'turn' : ''} ${p.out ? 'out' : ''} ${lhit ? 'lhit' : ''}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">
       <span class="sno">議席${i + 1}</span>${pub.next === p.id && pub.turn !== p.id ? '<span class="nxb">次</span>' : ''}
@@ -5084,6 +5086,7 @@ function billHtml(pub, key, i, extra) {
   extra = extra || {};
   return `<div class="bill doc ${extra.out ? 'out' : ''}"><span class="bill-art">${I.law(key)}</span><div class="no">議案第${E.KANJI[i]}号</div><div class="nm">${esc(L.name)}</div>${sideTag(pub, key)}<div class="tx">${esc(L.text)}</div>${extra.after || ''}${extra.stamp || ''}</div>`;
 }
+const daiNo = n => n === 1 ? '初代' : `第${n}代`;   // 歴代の数え方(1代目は「初代」)
 const stamp = (t, ink) => `<div class="stamp ${ink ? 'ink' : ''}">${t}</div>`;
 function vTvMark(pub) {
   const c = pub.pending.cands;
@@ -5127,7 +5130,7 @@ function vTvEnacted(pub) {
     stamp: k === v.result ? stamp('可決') : stamp('否決', true),
   })).join('');
   const law = pub.laws.find(l => l.key === v.result);
-  return `<div class="eyebrow">投票の結果 ― 第${law ? E.KANJI[law.no - 1] : ''}条として定めます</div><div class="big">${esc(pub.lawInfo[v.result].name)}</div>
+  return `<div class="eyebrow">投票の結果 ― 可決・成立。次の回から施行します</div><div class="big">${esc(pub.lawInfo[v.result].name)}</div>
     <div class="bills done" style="--n:${v.options.length}">${cards}</div>
     <p class="sub" style="margin-top:1.4em">${v.marked ? (v.result === v.marked ? '大富豪の重要法案が通りました。' : `大富豪の重要法案「${esc(pub.lawInfo[v.marked].name)}」は否決されました。`) : ''}${v.tie ? (v.tieBy ? `同数のため、大貧民の${esc(pname(pub, v.tieBy))}さんの票で決まりました。` : '同数のため、くじで決まりました。') : ''}${v.expired ? `法律は${E.KANJI[pub.cfg.maxLaws - 1]}つまでのため、「${esc(v.expired)}」は失効しました。` : ''}${v.quip ? `<br><b class="quip">${esc(v.quip)}</b>` : ''}${['strong', 'ban', 'fav'].includes(v.result) ? '数字やマークは、次の回のカード交換のあとに大富豪が決めます。' : ''}</p>${exchangePlan(pub)}`;
 }
@@ -5143,7 +5146,7 @@ function vTvDiag(pub) {
   const n = pub.players.length, step = S.diagStep;
   if (step === 0) {
     const fin = pub.final || [];
-    return `<div class="pm-head">${I.chair()}<div><div class="eyebrow">閉会 ― 総合成績と${pub.cabinetNo ? `第${pub.cabinetNo}代の` : ''}首班指名</div><div class="big">今夜の総理大臣は${esc(pname(pub, fin[0] && fin[0].id))}さん</div></div></div>
+    return `<div class="pm-head">${I.chair()}<div><div class="eyebrow">閉会 ― 総合成績と${pub.cabinetNo ? `${daiNo(pub.cabinetNo)}の` : ''}首班指名</div><div class="big">今夜の総理大臣は${esc(pname(pub, fin[0] && fin[0].id))}さん</div></div></div>
       <div class="final-wrap ${(pub.scenes || []).length ? 'two' : ''}"><table class="final">${fin.map((r, i) => `<tr style="animation:rowin .5s ${i * 0.15}s both"><td class="crown">${i === 0 ? I.rank('大富豪') : ''}</td><td>${i + 1}位</td><td>${pdot(pub, r.id)}${esc(pname(pub, r.id))}</td><td class="sub">${r.tops ? `大富豪 ${r.tops}回` : ''}</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>${scenesHtml(pub)}</div>`;
   }
   if (step > n) {
@@ -5198,9 +5201,9 @@ function vLaws() {
   const on = E.LAW_KEYS.filter(k => def[k]), off = E.LAW_KEYS.filter(k => !def[k]);
   const steps = [
     ['最初の採決', '三つの法案から、全員1票で最初の法律を決めます。同数ならくじです。'],
-    ['回の終わりの審議', '回が終わるたびに法案が三つ出て、大富豪が一つを「重要法案」に指定します。'],
+    ['回の終わりの審議', '回が終わるたびに法案が三つ提出され、大富豪が一つを「重要法案」に指定します。'],
     ['採決', '大富豪は2票(重要法案なら3票)、ほかは1票。同数なら大貧民が決めます。根回しは自由です。'],
-    ['施行と失効', '可決した法律は次の回から施行。上限(初めは三つ)を超えると古いものから失効し、「一回限り」の法律は1回で失効します。'],
+    ['施行と失効', '成立した法律は次の回から施行。上限(初めは三つ)を超えると古いものから失効し、「一回限り」の法律は1回で失効します。'],
     ['革命で廃止', '革命を起こした人は、法律を一つ廃止できます。三枚革命法は革命と同時に失効し、効き終わった一回限りの法律(政権交代法・逆転開会法)は選べません。3分以内に選ばないと、いちばん古い法律が廃止されます。'],
     ['法律が効いたとき', '法律が効くと、テレビの現行法の欄に「適用」の判が押されます。'],
   ];
@@ -5295,7 +5298,7 @@ function vPhone(pub, priv) {
       const d = pub.diag[S.pid];
       // 首班指名:総合順位と今夜の総理大臣(テレビがないスマホだけの遊び方でも、ここで最終順位を確かめられる)
       const fin = pub.final || [];
-      body = `<div class="panel ph-final"><p class="small" style="color:var(--gold)">閉会 ― 総合成績と${pub.cabinetNo ? `第${pub.cabinetNo}代の` : ''}首班指名</p><div class="pm-head">${I.chair()}<div><p class="pm-k">今夜の総理大臣</p><h2>${esc(pname(pub, fin[0] && fin[0].id))}さん</h2></div></div>
+      body = `<div class="panel ph-final"><p class="small" style="color:var(--gold)">閉会 ― 総合成績と${pub.cabinetNo ? `${daiNo(pub.cabinetNo)}の` : ''}首班指名</p><div class="pm-head">${I.chair()}<div><p class="pm-k">今夜の総理大臣</p><h2>${esc(pname(pub, fin[0] && fin[0].id))}さん</h2></div></div>
         <table class="mini-table fin">${fin.map((r, i) => `<tr class="${r.id === S.pid ? 'me' : ''}"><td class="rk">${i + 1}位</td><td class="nm">${pdot(pub, r.id)}${esc(pname(pub, r.id))}${r.id === S.pid ? '<small>あなた</small>' : ''}</td><td class="tp">${r.tops ? `大富豪${r.tops}回` : ''}</td><td class="pt">${r.pts}点</td></tr>`).join('')}</table>${scenesHtml(pub)}</div>
         <div class="panel ph-diag">${typeCard(d)}<p class="small">今夜のあなたは(総合${d.place}位・${d.pts}点)</p><div class="ty">${esc(d.name)}</div>
         <div class="sb">${esc(d.catch)}</div><button class="btn diag-save" data-act="diag-img">結果を画像で保存・送る</button>
@@ -5408,7 +5411,7 @@ function phPlay(pub, priv, m) {
     // 革命を起こした人が、廃止する法律を一つ選ぶ
     const opts = prompt.options.map(k => pub.laws.find(l => l.key === k)).filter(Boolean);
     return { body: `<div class="panel repeal-pick"><p class="small" style="color:var(--shu)">革命</p><h2>廃止する法律を一つ選んでください</h2><p>選んだ法律はすぐに廃止されます。3分以内に選ばないと、いちばん古い法律が廃止されます。</p>
-      <div class="opts">${opts.map(l => `<button class="opt doc ${S.choice === l.key ? 'on' : ''}" data-choice="${l.key}"><span class="opt-art">${I.law(l.key)}</span><span><span class="lno">第${E.KANJI[l.no - 1]}条</span><span class="nm">${esc(l.name)}</span>${sideTag(pub, l.key)}<span class="tx">${esc(l.text)}</span></span></button>`).join('')}</div></div>`,
+      <div class="opts">${opts.map(l => `<button class="opt doc ${S.choice === l.key ? 'on' : ''}" data-choice="${l.key}"><span class="opt-art">${I.law(l.key)}</span><span><span class="nm">${esc(l.name)}</span>${sideTag(pub, l.key)}<span class="tx">${esc(l.text)}</span></span></button>`).join('')}</div></div>`,
       bar: `<div class="ph-bar one"><button class="btn main" data-act="repeal" ${S.choice && prompt.options.includes(S.choice) ? '' : 'disabled'}>この法律を廃止する</button></div>` };
   } else if (myTurn) {
     title = 'あなたの番です';
