@@ -1312,6 +1312,9 @@ p,.sub,.small{text-wrap:pretty}
 .news-back.ph .nw-act .btn{width:100%}
 @media (prefers-reduced-motion:reduce){.news-back,.nw-band b,.nw-art{animation:none}}
 
+/* 速報で自分の手札が動いたときの一文(本人のスマホだけ) */
+.nw-mine{margin:14px 0 0;padding:.5em .8em;border:1px solid var(--rule);color:var(--fg);font-size:15px;line-height:1.7}
+
 </style>
 <script>
 /* ===== Firebaseの設定 =====
@@ -1383,7 +1386,7 @@ const LAWS = {
     text: () => '同じ数字を三枚出したときも、革命が起きる。革命が起きると、この法律は失効する。' },
   // 階級に効く法律。side:1は上の階級に、-1は下の階級に有利
   jono:     { w: 1, side: 1, name: () => '上納法',
-    text: () => 'カード交換で、大貧民は大富豪に三枚を渡し、大富豪も三枚を返す。富豪と貧民の交換は変わらない。' },
+    text: () => 'カード交換を三枚ずつにする。大富豪が好きな札を三枚選んで渡し、大貧民はいちばん強い札を三枚渡す。富豪と貧民の交換は変わらない。' },
   kyuhin:   { w: 1, side: -1, name: () => '救貧法',
     text: () => 'カード交換で、大貧民と大富豪が渡す札を一枚ずつにする。富豪と貧民の交換は変わらない。' },
   genzei:   { w: 1, side: 1, name: () => '大富豪減税法',
@@ -1392,7 +1395,7 @@ const LAWS = {
     text: () => '貧民と大貧民は、回の終わりに得点を一点多く受け取る。' },
   // 場を一変させる時限立法(次の一回だけ。終わると失効)。最初の採決には出さない(第1回には交換も大富豪もないため)
   seiken:   { w: 0.6, side: -1, once: true, name: () => '政権交代法',
-    text: () => '次の回に限り、カード交換を逆向きにする。大富豪と富豪が強い札を渡し、大貧民と貧民が好きな札を返す。回が終わると失効する。' },
+    text: () => '次の回に限り、カード交換を逆向きにする。大貧民と貧民が好きな札を選んで渡し、大富豪と富豪はいちばん強い札を渡す。回が終わると失効する。' },
   koukai:   { w: 0.6, side: -1, once: true, name: () => '情報公開法',
     text: () => '次の回に限り、大富豪の手札を全員に公開する。回が終わると失効する。' },
   // 平民に有利な法律(mid)。平民がいる5人以上のときだけ、第2回以降の候補に出す
@@ -1770,26 +1773,21 @@ function startRound(G, now) {
   d.forEach((c, i) => G.hands[ids[i % ids.length]].push(c));
   ids.forEach(id => { G.hands[id] = cardSort(G.hands[id]); });
   // ニュース速報(回の初め):手札を動かすものは交換の前に動かし、交換の数を変えるものは下の交換で使う
-  G.news = null; G.newsEx = null;
+  G.news = null; G.newsEx = null; G.xlog = null;
   const ns = rollNews(G, 'start');
-  if (ns) { const N = NEWS[ns.k]; if (N.apply) N.apply(G, ns.x); if (N.exchange) G.newsEx = ns.k; }
+  if (ns) { const N = NEWS[ns.k]; if (N.apply) { G.newsMoves = []; N.apply(G, ns.x); G.news.moves = G.newsMoves; G.newsMoves = null; } if (N.exchange) G.newsEx = ns.k; }
   say(G, isLast(G) ? `第${G.round}回、最終の本会議を開きます。` : `第${G.round}回本会議を開きます。`);
   if (G.order && G.cfg.exchange) {
-    const o = G.order, n = o.length, ctx = makeCtx(G);
+    const o = G.order, n = o.length;
     const need = {};
-    const give = (from, to, k) => {
-      const h = G.hands[from].slice().sort((a, b) => strength(b, ctx) - strength(a, ctx)).slice(0, k);
-      h.forEach(c => { G.hands[from].splice(G.hands[from].indexOf(c), 1); G.hands[to].push(c); });
-      G.hands[to] = cardSort(G.hands[to]);
-      return h;
-    };
     const jono = lawParam(G.laws, 'jono'), kyuhin = lawParam(G.laws, 'kyuhin');
     const k0 = jono ? 3 : kyuhin ? 1 : G.newsEx === 'jishuku' ? 1 : 2, k1 = G.newsEx === 'teuchi' ? 0 : 1;
-    // 政権交代:上の階級が強い札を渡し、下の階級が好きな札を返す
+    // 選ぶ側(ふだんは上の階級)が先に好きな札を選んで渡し、そのあとで相手のいちばん強い札が届く(届いた札を見てから返す札を選べないように)。
+    // 政権交代:向きが逆になり、下の階級が先に好きな札を選び、上の階級がいちばん強い札を渡す
     const seiken = !!lawParam(G.laws, 'seiken');
     const pair = (hi, lo, k) => {
       const [from, to] = seiken ? [hi, lo] : [lo, hi];
-      need[to] = { to: from, n: k, got: give(from, to, k) };
+      need[to] = { to: from, n: k, got: null };
     };
     pair(o[0], o[n - 1], k0);
     if (k1) pair(o[1], o[n - 2], k1);
@@ -2092,9 +2090,17 @@ function actInner(G, pid, a, now) {
       const ids = (a.ids || []).filter(c => G.hands[pid].includes(c));
       if (ids.length !== nd.n) return false;
       { const ctx = makeCtx(G), rec = { round: G.round, to: nd.to, ids: cardSort(ids), pct: weakPct(G.hands[pid], ids, ctx) }; st(G, pid).xg.push(rec); const L = rl(G); (L.xg = L.xg || []).push(Object.assign({ pid }, rec)); }
+      // 相手のいちばん強い札は、選んだ札を渡す前の相手の手札から決める(渡した札がそのまま戻ってこないように)
+      const ctx = makeCtx(G), strong = G.hands[nd.to].slice().sort((x, y) => strength(y, ctx) - strength(x, ctx)).slice(0, nd.n);
+      strong.forEach(c => { G.hands[nd.to].splice(G.hands[nd.to].indexOf(c), 1); G.hands[pid].push(c); });
       ids.forEach(c => { G.hands[pid].splice(G.hands[pid].indexOf(c), 1); G.hands[nd.to].push(c); });
-      G.hands[nd.to] = cardSort(G.hands[nd.to]);
+      G.hands[nd.to] = cardSort(G.hands[nd.to]); G.hands[pid] = cardSort(G.hands[pid]);
+      nd.got = strong;
       G.pending.done[pid] = ids;
+      // 交換の結果は、各自が最初の札を出すまで、手札の上に出しておく(最後に選んだ人は、交換の画面がすぐ終わって見えないため)
+      G.xlog = G.xlog || {};
+      G.xlog[pid] = { to: nd.to, gave: ids.slice(), got: strong.slice() };
+      G.xlog[nd.to] = { to: pid, gave: strong.slice(), got: ids.slice() };
       if (Object.keys(G.pending.need).every(k => G.pending.done[k])) { say(G, 'カードの交換が終わりました。'); afterExchange(G, now); }
       return true;
     }
@@ -2176,6 +2182,7 @@ function actInner(G, pid, a, now) {
 
 function doPlay(G, pid, ids, now) {
   if (G.phase !== 'play' || G.turn !== pid) return false;
+  if (G.xlog) delete G.xlog[pid];
   const hand = G.hands[pid];
   if (!ids.length || ids.some(c => !hand.includes(c)) || new Set(ids).size !== ids.length) return false;
   const ctx = makeCtx(G);
@@ -2498,6 +2505,7 @@ const NEWS = {
 };
 function moveCard(G, from, to, c) {
   if (!c) return;
+  if (G.newsMoves) G.newsMoves.push({ from, to, c });
   const i = G.hands[from].indexOf(c); if (i < 0) return;
   G.hands[from].splice(i, 1); G.hands[to].push(c);
   G.hands[from] = cardSort(G.hands[from]); G.hands[to] = cardSort(G.hands[to]);
@@ -3454,16 +3462,27 @@ function pubView(G, now) {
     lawInfo: Object.fromEntries(LAW_KEYS.map(k => [k, { name: LAWS[k].name(), text: LAWS[k].text(), side: LAWS[k].side || 0, mid: !!LAWS[k].mid }])),
     kaisan: kaisanHolder(G),   // 解散の権利を持つ人(解散総選挙法があるときだけ)
     cabinetNo: G.cabinetNo || null,
-    news: G.news || null,   // ニュース速報(出ているときだけ)   // 歴代内閣の代数(親の端末に記録したときだけ)
+    news: G.news ? Object.assign({}, G.news, { moves: undefined }) : null,   // 手札の動きは本人にだけ(privView)   // ニュース速報(出ているときだけ)   // 歴代内閣の代数(親の端末に記録したときだけ)
   };
 }
 function privView(G, pid) {
   const v = { hand: G.hands[pid] || [], prompt: null };
-  if (G.phase === 'exchange' && G.pending.need[pid] && !G.pending.done[pid]) {
+  if (G.phase === 'exchange') {
     const nd = G.pending.need[pid];
-    v.prompt = { type: 'exchange', n: nd.n, to: pName(G, nd.to), got: nd.got };
-  } else if (G.phase === 'exchange') {
-    for (const k in G.pending.need) if (G.pending.need[k].to === pid) v.prompt = { type: 'gave', n: G.pending.need[k].n, to: pName(G, k), gave: G.pending.need[k].got };
+    if (nd && !G.pending.done[pid]) v.prompt = { type: 'exchange', n: nd.n, to: pName(G, nd.to) };
+    else if (nd) v.prompt = { type: 'xdone', to: pName(G, nd.to), gave: G.pending.done[pid], got: nd.got };
+    else for (const k in G.pending.need) {
+      const x = G.pending.need[k];
+      if (x.to !== pid) continue;
+      // いちばん強い札を渡す側:相手が選び終わるまで待ち、終わったら何を渡して何を受け取ったかを見せる
+      v.prompt = G.pending.done[k] ? { type: 'xdone', to: pName(G, k), gave: x.got, got: G.pending.done[k] } : { type: 'xwait', n: x.n, to: pName(G, k) };
+    }
+  }
+  if (G.phase === 'play' && G.xlog && G.xlog[pid]) { const x = G.xlog[pid]; v.xlog = { to: pName(G, x.to), gave: x.gave, got: x.got }; }
+  // ニュース速報で手札が動いたとき:自分の札が何から何に変わったかは、本人にだけ見せる
+  if (G.news && G.news.moves) {
+    const mv = G.news.moves.filter(m => m.from === pid || m.to === pid);
+    if (mv.length) v.newsMine = mv.map(m => ({ out: m.from === pid, who: pName(G, m.from === pid ? m.to : m.from), c: m.c }));
   }
   if (G.pending && G.pending.pid === pid) {
     if (G.phase === 'give7') v.prompt = { type: 'give7', n: G.pending.n, to: pName(G, G.pending.to) };
@@ -4610,7 +4629,7 @@ function statusLine(pub) {
   const w = pub.waiting || [];
   const nm = id => pname(pub, id) + 'さん';
   switch (pub.phase) {
-    case 'exchange': return `カードを交換しています。${w.map(nm).join('、')}が返す札を選んでいます`;
+    case 'exchange': return `カードを交換しています。${w.map(nm).join('、')}が渡す札を選んでいます`;
     case 'param': return `大富豪の${nm(pub.pending.pid)}が、新しい法律の中身を決めています`;
     case 'tsure': return `道連れ法。${nm(pub.pending.pid)}が捨てる札を選んでいます`;
     case 'gekokujo': return `下剋上法。${nm(pub.pending.pid)}が手札を入れ替える相手を選んでいます`;
@@ -4663,13 +4682,16 @@ function newsHtml(pub) {
   const nw = pub && pub.news;
   if (!nw || S.newsShown !== nw.id) return '';
   const tv = S.view === 'tv', canGo = tv || (pub.mode === 'phone' && S.isHost);
+  // 手札が動いた速報では、自分の札が何から何に変わったかを、本人のスマホにだけ出す(テレビには出さない)
+  const nm = !tv && S.priv && S.priv.newsMine;
+  const mine = nm && nm.length ? `<p class="nw-mine">${[nm.filter(m => m.out).map(m => `${esc(m.who)}さんへ${esc(E.label(m.c))}`).join('、'), nm.filter(m => !m.out).map(m => `${esc(m.who)}さんから${esc(E.label(m.c))}`).join('、')].map((x, i) => x ? (i ? `${x}が届きました` : `あなたの手札から${x}が渡り`) : '').filter(Boolean).join('、')}。</p>` : '';
   const act = canGo ? '<button class="btn main" data-act="news-ok">続ける</button>'
     : `<p class="nw-wait">${pub.mode === 'phone' ? '議場を開いた人が「続ける」を押すと進みます。' : 'テレビの「続ける」で進みます。'}</p>`;
   return `<div class="news-back ${tv ? 'tv' : 'ph'}"><div class="news" role="dialog" aria-label="ニュース速報">
     <div class="nw-band"><b>ニュース速報</b><span>第${nw.round}回 ${nw.cat === 'start' ? '開会前' : '閉会後'}</span></div>
     <h2 class="nw-head">${esc(nw.head)}</h2>
     <p class="nw-body">${esc(nw.body)}</p>
-    <div class="nw-foot"><p class="nw-eff">${esc(nw.effect)}</p><div class="nw-act">${act}</div></div></div>${I.art('press', 'nw-art')}</div>`;
+    ${mine}<div class="nw-foot"><p class="nw-eff">${esc(nw.effect)}</p><div class="nw-act">${act}</div></div></div>${I.art('press', 'nw-art')}</div>`;
 }
 function newsCheck(pub) {
   const nw = pub && pub.news;
@@ -4743,7 +4765,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button>${histLoad().length ? '<button class="link" data-act="hist-open">歴代内閣</button>' : ''}</div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード:同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1201-1435</p>
+    <p class="ver">版 1202-0829</p>
   </div>`;
 }
 
@@ -4856,7 +4878,7 @@ function briefPages(pub) {
     c.rev ? item('', '革命', `同じ数字を4枚以上出すと、札の強さが逆転します${c.seqrev ? '(4枚以上の階段でも起きます)' : ''}。${c.lawsOn ? '<b>革命を起こした人は、法律を一つ廃止できます。</b>' : ''}`) : '',
     c.eight ? item('', '8切り', '8を出すと、そこで場が流れます。続きは出した人からです。') : '',
     c.lock ? item('', '縛り', '同じマークが続けて出ると、場が流れるまでそのマークしか出せません。') : '',
-    c.exchange ? item('', 'カード交換', '第2回から、大貧民は強い札2枚を大富豪に、貧民は1枚を富豪に渡し、同じ枚数を返してもらいます。') : '',
+    c.exchange ? item('', 'カード交換', '第2回から、大富豪は好きな札2枚を大貧民に、富豪は1枚を貧民に先に渡し、そのあとで相手のいちばん強い札を同じ枚数受け取ります。') : '',
     c.ochi ? item('', '都落ち', '大富豪が1番に上がれないと、その場で大貧民に転落します。') : '',
   ].filter(Boolean);
   basics[0] = basics[0].replace('class="bitem doc"', 'class="bitem doc wide"');
@@ -5062,7 +5084,8 @@ function exchangePlan(pub) {
   const who = (i) => { const id = o[i]; return `${id === S.pid && S.view !== 'tv' ? 'あなた' : esc(pname(pub, id)) + 'さん'}(${T[i]})`; };
   const row = (hi, lo, k) => {
     const [from, to] = rev ? [hi, lo] : [lo, hi];
-    return `<li><span class="w">${who(from)}</span><span class="ar">→</span><span class="w">${who(to)}</span><span class="k">強い札${k}枚</span><span class="rt">好きな札を${k}枚返す</span></li>`;
+    // 選ぶ側(to)が先に好きな札を渡し、そのあとで相手(from)のいちばん強い札が届く
+    return `<li><span class="w">${who(to)}</span><span class="k">好きな札${k}枚</span><span class="ar">⇄</span><span class="w">${who(from)}</span><span class="k">強い札${k}枚</span><span class="rt">(左が先に選ぶ)</span></li>`;
   };
   return `<div class="xplan"><p class="xh">次の回のカード交換${rev ? '(政権交代法で向きが逆)' : ''}</p><ul>${row(0, n - 1, k0)}${row(1, n - 2, k1)}</ul></div>`;
 }
@@ -5323,11 +5346,16 @@ function phPlay(pub, priv, m) {
   const myTurn = pub.phase === 'play' && pub.turn === S.pid;
   if (prompt && prompt.type === 'exchange') {
     title = `${esc(prompt.to)}さんに渡す札を${prompt.n}枚選んでください`;
-    note = `${esc(prompt.to)}さんから${prompt.got.map(id => esc(E.label(id))).join('、')}を受け取りました。`;
+    note = `渡すと、${esc(prompt.to)}さんからいちばん強い札が${prompt.n}枚届きます。`;
     bar = `<div class="ph-bar one"><button class="btn main" data-act="exchange" ${sel.length === prompt.n ? '' : 'disabled'}>${sel.length}/${prompt.n}枚 渡す</button></div>`;
-  } else if (prompt && prompt.type === 'gave') {
+  } else if (prompt && prompt.type === 'xwait') {
+    // いちばん強い札を渡す側:相手が先に選ぶのを待つ
     title = 'カードを交換しています';
-    note = `${esc(prompt.to)}さんに${prompt.gave.map(id => esc(E.label(id))).join('、')}を渡しました。お返しを待っています。`;
+    note = `${esc(prompt.to)}さんが渡す札を選んでいます。選び終わると、あなたのいちばん強い札${prompt.n}枚と交換になります。`;
+    tapMode = false;
+  } else if (prompt && prompt.type === 'xdone') {
+    title = 'カードを交換しました';
+    note = `${esc(prompt.to)}さんに${prompt.gave.map(id => esc(E.label(id))).join('、')}を渡し、${prompt.got.map(id => esc(E.label(id))).join('、')}を受け取りました。`;
     tapMode = false;
   } else if (prompt && prompt.type === 'param') {
     return { body: phParam(pub, prompt), bar: `<div class="ph-bar one"><button class="btn main" data-act="param" ${S.choice != null && prompt.options.map(String).includes(String(S.choice)) ? '' : 'disabled'}>これに決める</button></div>` };
@@ -5380,6 +5408,8 @@ function phPlay(pub, priv, m) {
     else if (m.out === -2) note = '反則上がりのため、この回は最下位です';
   }
   S.canPlay = canPlay && myTurn;
+  // カード交換の結果:各自が最初の札を出すまで、手札のすぐ上に出しておく
+  if (priv && priv.xlog && pub.phase === 'play') { const x = priv.xlog; hint = `交換:${esc(x.to)}さんに${x.gave.map(id => esc(E.label(id))).join('・')}を渡し、${x.got.map(id => esc(E.label(id))).join('・')}を受け取りました`; }
   // 場の状態の札(革命中・縛りなど)は、出した人の名前の欄に入れると縦に積み重なって場の枠からはみ出すので、枠の下の段に横一列で並べる
   const finfo = `<div class="info">${f.topIds.length ? `<b>${esc(pname(pub, f.topPid))}さん</b><br>${esc(E.describe(f.top))}` : '場は空です'}</div><button class="chips cheat-open" data-act="cheat" aria-label="ルール早見を開く">${fieldInfo(pub)}<span class="chip q">ルール早見</span></button>`;
   // 手番の順:今操作している人を真ん中に置き、左に直前の人、右にこれからの人を回る向きの順に並べる
@@ -5649,7 +5679,7 @@ async function saveDiagImage() {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 function render() {
-  if (S.dragging) { S.pendingRender = true; return; }
+  if (S.dragging || S.pressing) { S.pendingRender = true; return; }
   if (!document.getElementById('illus-defs')) { const d = document.createElement('div'); d.id = 'illus-defs'; d.innerHTML = I.DEFS; document.body.appendChild(d); }
   let html = '';
   const real = S.pub;
@@ -6080,6 +6110,25 @@ function endDrag(ev) {
 document.addEventListener('pointerup', endDrag);
 document.addEventListener('pointercancel', endDrag);
 window.addEventListener('resize', () => { lastHtml = ''; render(); });
+
+/* ボタンを押している指が離れて、押した処理が終わるまでは、画面の描き直しを待たせる。
+   押している最中に、ほかの人の投票などで画面が描き直されると、ボタンが新しいものに置き換わって
+   「押した」ことが伝わらない(投票ボタンなどがときどき効かない原因)ため */
+let pressT = null;
+function releasePress() {
+  clearTimeout(pressT); pressT = null;
+  if (!S.pressing) return;
+  S.pressing = false;
+  if (S.pendingRender && !S.dragging) { S.pendingRender = false; render(); }
+}
+document.addEventListener('pointerdown', ev => {
+  if (!ev.target.closest('[data-act],[data-choice],[data-mcfg],[data-type]')) return;
+  S.pressing = true; clearTimeout(pressT); pressT = setTimeout(releasePress, 2000);   // 長押しのまま離さないときも、2秒で描き直す
+}, true);
+// 指を離したあと、押した処理(click)が届くのを少し待ってから描き直す。click が来たら、その処理のすぐ後に描き直す
+document.addEventListener('pointerup', () => { if (S.pressing) { clearTimeout(pressT); pressT = setTimeout(releasePress, 400); } }, true);
+document.addEventListener('pointercancel', () => { if (S.pressing) { clearTimeout(pressT); pressT = setTimeout(releasePress, 0); } }, true);
+document.addEventListener('click', () => { if (S.pressing) setTimeout(releasePress, 0); });
 
 /* ---------- 起動 ---------- */
 async function beginPhoneHost(name) {
