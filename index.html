@@ -1330,6 +1330,10 @@ p,.sub,.small{text-wrap:pretty}
 .tv-p.seat .lhs{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 適用回数は法律名の行の右に小さく(番号の行をなくしたため、行の高さをそろえる) */
 .law .nm .hits{font-size:.62em;font-weight:500;color:var(--docsub);white-space:nowrap;vertical-align:.15em}
+/* 代打ちの案内(親の画面の下に出る) */
+.stallbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:85;display:flex;align-items:center;gap:14px;max-width:calc(100% - 24px);padding:10px 12px 10px 18px;background:var(--doc);color:#1f1a15;border:1px solid var(--shu);border-radius:999px;font-size:15px;line-height:1.5}
+.stallbar .btn{flex:none;min-height:40px;padding:0 16px;font-size:14px;color:#1f1a15;border-color:#1f1a15}
+@media (max-width:600px){.stallbar{flex-direction:column;gap:6px;border-radius:14px;padding:10px 14px;text-align:center;font-size:13px;bottom:calc(env(safe-area-inset-bottom) + 92px)}}
 
 </style>
 <script>
@@ -1735,17 +1739,20 @@ function say(G, text, kind, extra) {
 function addPlayer(G, p) {
   if (G.phase !== 'lobby') {
     const ex = G.players.find(x => x.id === p.id);
-    if (ex) { ex.name = p.name || ex.name; return true; }
+    if (ex) { const nm = (p.name || '').slice(0, 8); if (nm && !G.players.some(x => x !== ex && x.name === nm)) ex.name = nm; return true; }
     return false;
   }
   const ex = G.players.find(x => x.id === p.id);
-  if (ex) { ex.name = p.name || ex.name; return true; }
+  if (ex) { const nm = (p.name || '').slice(0, 8); if (nm && !G.players.some(x => x !== ex && x.name === nm)) ex.name = nm; return true; }
   if (G.players.length >= 7) return false;
   G.joinSeq = (G.joinSeq || 0) + 1;
   // 議員の色:入った順に、まだ誰も使っていない色を割り当てる(色の中身は画面側で決める)
   const used = G.players.map(x => x.color);
   let color = 0; while (used.includes(color)) color++;
-  G.players.push({ id: p.id, name: (p.name || '').slice(0, 8) || '名無し', cpu: !!p.cpu, seq: G.joinSeq, persona: p.persona || null, color });
+  // 同じ名前の人がいると画面で見分けられないので、後から入った人に「2」「3」…を付ける
+  let name = (p.name || '').slice(0, 8) || '名無し';
+  for (let k = 2; G.players.some(x => x.name === name); k++) name = (p.name || '名無し').slice(0, 7) + k;
+  G.players.push({ id: p.id, name, cpu: !!p.cpu, seq: G.joinSeq, persona: p.persona || null, color });
   return true;
 }
 const CPU_NAMES = ['ハル', 'ナギ', 'ソラ', 'トキ', 'ミオ', 'ユウ', 'ヒナ'];
@@ -4526,6 +4533,9 @@ function watchOnline(db) {
 /* ---------- 親機(テレビ、またはスマホだけのときの親) ---------- */
 let G = null, HOST = null;
 const autoIds = new Set();
+// 代打ち:スマホの電池切れなどで5分以上操作がない人の番を、親の画面のボタンでCPUに一度だけ打たせる
+const subOnce = new Set(); let stallIds = [];
+const STALL_MS = 300000;
 async function startHost(code, mode, me) {
   G = E.newGame(code, mode);
   // 親の画面を読み込み直しても、同じ部屋の続きから再開する
@@ -4544,6 +4554,7 @@ async function startHost(code, mode, me) {
     // 閉会したら、歴代内閣に一件だけ記録する(読み込み直しても二重にならないよう、代数を G に持たせる)
     if (G.phase === 'diag') { if (!G.cabinetNo) G.cabinetNo = histRecord(G); } else if (G.cabinetNo) G.cabinetNo = null;
     const pub = E.pubView(G);
+    pub.stall = stallIds.slice();
     if (pub.vote && pub.vote.deadline) pub.vote.remain = Math.max(0, pub.vote.deadline - Date.now());
     const privs = {};
     G.players.forEach(p => { if (!p.cpu) privs[p.id] = E.privView(G, p.id); });
@@ -4567,7 +4578,16 @@ async function startHost(code, mode, me) {
   if (G.phase === 'lobby') try { const saved = JSON.parse(store.get('dfg-cfg') || 'null'); if (saved) E.act(G, null, { t: 'cfg', cfg: saved }); } catch (e) { /* 前回の設定が読めなければ初期値 */ }
   const warp = qs.has('fast') ? 6000 : 0;
   if (qs.has('fast')) G.noThink = true;   // 試験用の早回しでは、CPUの考える時間を省く
-  setInterval(() => { if (E.tick(G, Date.now() + warp, id => autoIds.has(id))) out(); }, qs.has('fast') ? 60 : 250);
+  let lastVer = -1, lastAt = Date.now();
+  setInterval(() => {
+    const now = Date.now();
+    if (E.tick(G, now + warp, id => autoIds.has(id) || subOnce.has(id))) { subOnce.clear(); out(); }
+    // 操作のない人を数える(投票は締め切りがあり、廃止は時間切れがあるので除く)
+    if (G.ver !== lastVer) { lastVer = G.ver; lastAt = now; }
+    const wait = G.news || ['vote', 'repeal'].includes(G.phase) ? [] : E.waitingFor(G).filter(id => { const p = G.players.find(x => x.id === id); return p && !p.cpu && !autoIds.has(id); });
+    const st = now - lastAt > STALL_MS ? wait : [];
+    if (st.join() !== stallIds.join()) { stallIds = st; out(); }
+  }, qs.has('fast') ? 60 : 250);
   out();
   return HOST;
 }
@@ -4732,7 +4752,9 @@ function newsCheck(pub) {
   if (S.newsQ === nw.id) return;
   S.newsQ = nw.id;
   const big = bigSound(pub);
-  queueFx(() => { if (!S.pub || !S.pub.news || S.pub.news.id !== nw.id) return; S.newsShown = nw.id; lastHtml = ''; render(); if (big) SFX.play('news'); }, true);
+  const show = () => queueFx(() => { if (!S.pub || !S.pub.news || S.pub.news.id !== nw.id) return; S.newsShown = nw.id; lastHtml = ''; render(); if (big) SFX.play('news'); }, true);
+  // テレビがあるときのスマホ:テレビの演出(回の終わりの大富豪の発表など)より先に速報が出ないよう、少し待つ
+  if (big) show(); else setTimeout(show, nw.cat === 'end' ? 4600 : 3800);
 }
 
 /* ---------- 通算記録(歴代内閣) ----------
@@ -4797,8 +4819,8 @@ function vEntry() {
       <button class="btn" data-act="go-join">議場に入る</button>
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button>${histLoad().length ? '<button class="link" data-act="hist-open">歴代内閣</button>' : ''}</div>
-    <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード:同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1202-1345</p>
+    <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード：同じブラウザのタブ同士でだけつながります。' : ''}</p>
+    <p class="ver">版 1203-1107</p>
   </div>`;
 }
 
@@ -5132,7 +5154,7 @@ function vTvEnacted(pub) {
     stamp: k === v.result ? stamp('可決') : stamp('否決', true),
   })).join('');
   const law = pub.laws.find(l => l.key === v.result);
-  return `<div class="eyebrow">投票の結果 ― 可決・成立。次の回から施行します</div><div class="big">${esc(pub.lawInfo[v.result].name)}</div>
+  return `<div class="eyebrow">投票の結果 ― 可決・成立。第${pub.round + 1}回から施行します</div><div class="big">${esc(pub.lawInfo[v.result].name)}</div>
     <div class="bills done" style="--n:${v.options.length}">${cards}</div>
     <p class="sub" style="margin-top:1.4em">${v.marked ? (v.result === v.marked ? '大富豪の重要法案が通りました。' : `大富豪の重要法案「${esc(pub.lawInfo[v.marked].name)}」は否決されました。`) : ''}${v.tie ? (v.tieBy ? `同数のため、大貧民の${esc(pname(pub, v.tieBy))}さんの票で決まりました。` : '同数のため、くじで決まりました。') : ''}${v.expired ? `法律は${E.KANJI[pub.cfg.maxLaws - 1]}つまでのため、「${esc(v.expired)}」は失効しました。` : ''}${v.quip ? `<br><b class="quip">${esc(v.quip)}</b>` : ''}${['strong', 'ban', 'fav'].includes(v.result) ? '数字やマークは、次の回のカード交換のあとに大富豪が決めます。' : ''}</p>${exchangePlan(pub)}`;
 }
@@ -5238,7 +5260,7 @@ function vTypes(pub) {
 function me(pub) { return pub.players.find(p => p.id === S.pid); }
 function vPhone(pub, priv) {
   const m = me(pub);
-  if (!m) return `<div class="entry"><div class="entry-head">${logo()}</div><h2 class="entry-h">議場 ${esc(pub.code)}</h2><p class="lead">${pub.phase === 'lobby' ? '参加の受付を待っています…' : 'この議場ではもう本会議が始まっています。'}</p></div>`;
+  if (!m) return `<div class="entry"><div class="entry-head">${logo()}</div><h2 class="entry-h">議場 ${esc(pub.code)}</h2><p class="lead">${pub.phase !== 'lobby' ? 'この議場ではもう本会議が始まっているため、参加できません。' : pub.players.length >= 7 ? 'この議場は満員です(7人まで)。' : '参加の受付を待っています…'}</p></div>`;
   if (S.showTypes) return vTypes(pub);
   // 上段:回数と操作ボタン/下段:自分の名前・肩書・持ち点。1行に詰めると狭い画面で名前とボタンが重なるため2段に分ける
   const top = `<div class="ph-top"><div class="r1"><span class="rnd">${pub.round ? (pub.last ? '最終回' : `第${pub.round}回${pub.cfg.rounds ? `<small>/全${pub.cfg.rounds}回</small>` : ''}`) : `議場 ${esc(pub.code)}`}</span><span class="rd"><button class="iconbtn" data-act="home-ask">ホーム</button><button class="iconbtn" data-act="sound">${SFX.isMuted() ? '音 切' : '音 入'}</button>${S.isHost && pub.mode === 'phone' ? `<button class="iconbtn" data-act="bgm" ${SFX.isMuted() ? 'disabled' : ''}>${SFX.bgmOn() ? 'BGM 入' : 'BGM 切'}</button>` : ''}</span></div><div class="me"><span class="nm">${pdot(pub, m)}${esc(m.name)}</span>${m.title ? rankTag(m.title) : ''}${pub.round ? `<span class="mypt">${(pub.points || {})[m.id] || 0}点</span>` : ''}</div></div>`;
@@ -5764,6 +5786,14 @@ function render() {
   let ob = document.querySelector('.offline');
   if (S.offline && !ob) { ob = document.createElement('div'); ob.className = 'offline'; ob.textContent = '通信が切れています。つながると自動で続きから再開します。'; document.body.appendChild(ob); }
   if (!S.offline && ob) ob.remove();
+  // 代打ちの案内:親の画面(テレビ、またはスマホだけのときの親)にだけ出す
+  let sb = document.querySelector('.stallbar');
+  const st = real && G && (real.stall || []).length ? real.stall : null;
+  if (st) {
+    const html = `<span>${st.map(id => esc(pname(real, id)) + 'さん').join('、')}の操作が5分ありません。</span><button class="btn" data-act="sub">CPUが代わりに一手打つ</button>`;
+    if (!sb) { sb = document.createElement('div'); sb.className = 'stallbar'; document.body.appendChild(sb); }
+    if (sb.dataset.h !== html) { sb.innerHTML = html; sb.dataset.h = html; }
+  } else if (sb) sb.remove();
   if (S.restored && real) { S.restored = false; fx('round', `<div class="fx-title"><small>${APP_NAME}</small><b style="font-size:3.4vw">続きから再開</b></div>`, 2600); }
 }
 /* ---------- 演出と効果音 ---------- */
@@ -6083,6 +6113,7 @@ document.addEventListener('click', async ev => {
     case 'types-close': S.showTypes = false; lastHtml = ''; render(); break;
     case 'lawbook-open': S.showLawbook = true; lastHtml = ''; render(); window.scrollTo(0, 0); break;
     case 'lawbook-close': S.showLawbook = false; lastHtml = ''; render(); break;
+    case 'sub': if (G && S.pub) (S.pub.stall || []).forEach(id => subOnce.add(id)); break;
     case 'news-ok': if (S.pub && S.pub.news) send({ t: 'newsOk', id: S.pub.news.id }); break;
     case 'hist-open': S.showHist = true; S.histAsk = false; lastHtml = ''; render(); window.scrollTo(0, 0); break;
     case 'hist-close': S.showHist = false; S.histAsk = false; lastHtml = ''; render(); break;
