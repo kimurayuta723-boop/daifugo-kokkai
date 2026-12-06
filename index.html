@@ -2104,9 +2104,14 @@ function actInner(G, pid, a, now) {
     case 'finish':
       if ((G.phase === 'roundEnd' || G.phase === 'enacted') && G.round > 0) { G.diag = diagnose(G); G.final = standings(G); G.scenes = scenes(G); G.phase = 'diag'; return true; }
       return false;
+    case 'diagNext':
+      // 閉会後のテレビの発表(総合 → 一人ずつ → 全員の結果)を一つ進める。テレビからも、代表のスマホからも押せる
+      if (G.phase !== 'diag') return false;
+      G.diagStep = (G.diagStep || 0) >= G.players.length + 1 ? 0 : (G.diagStep || 0) + 1;
+      return true;
     case 'again':
       if (G.phase !== 'diag') return false;
-      Object.assign(G, { phase: 'lobby', round: 0, order: null, laws: [], stats: {}, moments: {}, diag: null, final: null, results: null, history: [], points: {}, lawPts: {}, candHist: [], cfgNext: null, recap: [], lawLog: [], scenes: null, streak: null, godComment: null, gHist: [], gOnce: [], news: null, newsN: 0, newsUsed: [], newsLastCat: null, newsRound: null, newsLog: [], newsEx: null });
+      Object.assign(G, { diagStep: 0, phase: 'lobby', round: 0, order: null, laws: [], stats: {}, moments: {}, diag: null, final: null, results: null, history: [], points: {}, lawPts: {}, candHist: [], cfgNext: null, recap: [], lawLog: [], scenes: null, streak: null, godComment: null, gHist: [], gOnce: [], news: null, newsN: 0, newsUsed: [], newsLastCat: null, newsRound: null, newsLog: [], newsEx: null });
       return true;
     case 'exchange': {
       if (G.phase !== 'exchange') return false;
@@ -3499,6 +3504,7 @@ function pubView(G, now) {
     lawInfo: Object.fromEntries(LAW_KEYS.map(k => [k, { name: LAWS[k].name(), text: LAWS[k].text(), side: LAWS[k].side || 0, mid: !!LAWS[k].mid }])),
     kaisan: kaisanHolder(G),   // 解散の権利を持つ人(解散総選挙法があるときだけ)
     cabinetNo: G.cabinetNo || null,
+    diagStep: G.diagStep || 0,
     news: G.news ? Object.assign({}, G.news, { moves: undefined }) : null,   // 手札の動きは本人にだけ(privView)   // ニュース速報(出ているときだけ)   // 歴代内閣の代数(親の端末に記録したときだけ)
   };
 }
@@ -4733,13 +4739,13 @@ function showBanner(f, pub, ms) {
 function newsHtml(pub) {
   const nw = pub && pub.news;
   if (!nw || S.newsShown !== nw.id) return '';
-  const tv = S.view === 'tv', canGo = tv || (pub.mode === 'phone' && S.isHost);
+  const tv = S.view === 'tv', canGo = tv || (pub.mode === 'phone' ? S.isHost : pub.leader === S.pid);
   // 手札が動いた速報では、自分の札が何から何に変わったかを、本人のスマホにだけ出す(テレビには出さない)
   const nm = !tv && S.priv && S.priv.newsMine;
   const cl = out => nm.filter(m => m.out === out).map(m => esc(E.label(m.c))).join('・');
   const mine = nm && nm.length ? `<p class="nw-mine">${cl(true) ? `<b><span>渡した札</span>${cl(true)}</b>` : ''}${cl(false) ? `<b><span>届いた札</span>${cl(false)}</b>` : ''}</p>` : '';
   const act = canGo ? '<button class="btn main" data-act="news-ok">続ける</button>'
-    : `<p class="nw-wait">${pub.mode === 'phone' ? '議場を開いた人が「続ける」を押すと進みます。' : 'テレビの「続ける」で進みます。'}</p>`;
+    : `<p class="nw-wait">${pub.mode === 'phone' ? '議場を開いた人が「続ける」を押すと進みます。' : `テレビ${pub.leader && pub.players.some(p => p.id === pub.leader) ? `か、${esc(pname(pub, pub.leader))}さんのスマホ` : ''}の「続ける」で進みます。`}</p>`;
   return `<div class="news-back ${tv ? 'tv' : 'ph'}"><div class="news" role="dialog" aria-label="ニュース速報">
     <div class="nw-band"><b>ニュース速報</b><span>第${nw.round}回 ${nw.cat === 'start' ? '開会前' : '閉会後'}</span></div>
     <h2 class="nw-head">${esc(nw.head)}</h2>
@@ -4820,7 +4826,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button>${histLoad().length ? '<button class="link" data-act="hist-open">歴代内閣</button>' : ''}</div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード：同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1203-1107</p>
+    <p class="ver">版 1206-1503</p>
   </div>`;
 }
 
@@ -4902,6 +4908,8 @@ function roundLabel(pub) {
   return `第${pub.round}回 本会議${c.rounds ? `<small>会期 全${c.rounds}回</small>` : ''}`;
 }
 /* ---------- テレビ ---------- */
+// 閉会後のテレビの発表を進めるボタンの名前(テレビと代表のスマホで同じ)
+function diagLabel(pub) { const n = pub.players.length, st = pub.diagStep || 0; return st === 0 ? '診断の発表へ' : st < n ? '次の人' : st === n ? '全員の結果' : '最初から'; }
 function controls(pub, compact) {
   const n = pub.players.length;
   const b = (act, label, main, dis) => `<button class="btn ${main ? 'main' : ''}" data-act="${act}" ${dis ? 'disabled' : ''}>${label}</button>`;
@@ -4914,7 +4922,7 @@ function controls(pub, compact) {
     case 'vote': return b('close-vote', '投票を締め切る', true, !pub.vote.voted.length);
     case 'roundEnd': return pub.last ? b('finish', '閉会する(首班指名と診断へ)', true) : b('next', pub.cfg.lawsOn ? '法案の審議へ' : '次の本会議へ', true) + b('rules-open', 'ルールを変える') + b('finish', '今夜はここまで(閉会して診断へ)');
     case 'enacted': return pub.round === 0 ? b('next', '第1回本会議を開く', true) : b('next', '次の本会議へ', true) + b('rules-open', 'ルールを変える') + b('finish', '今夜はここまで(閉会して診断へ)');
-    case 'diag': return compact ? b('types-open', '16タイプの一覧') + b('again', '同じ顔ぶれでもう一度') : b('diag-next', S.diagStep === 0 ? '診断の発表へ' : S.diagStep <= n ? (S.diagStep < n ? '次の人' : '全員の結果') : '最初から', true) + b('types-open', '16タイプの一覧') + b('again', '同じ顔ぶれでもう一度');
+    case 'diag': return compact ? b('types-open', '16タイプの一覧') + b('again', '同じ顔ぶれでもう一度') : b('diag-next', diagLabel(pub), true) + b('types-open', '16タイプの一覧') + b('again', '同じ顔ぶれでもう一度');
   }
   return '';
 }
@@ -5167,7 +5175,7 @@ function scenesHtml(pub) {
   return `<div class="scenes"><h3>今夜の名場面</h3>${sc.map((x, i) => `<div class="sc" style="animation-delay:${0.6 + i * 0.5}s"><div class="k">${esc(x.label)}</div><p>${esc(x.text)}</p></div>`).join('')}</div>`;
 }
 function vTvDiag(pub) {
-  const n = pub.players.length, step = S.diagStep;
+  const n = pub.players.length, step = pub.diagStep || 0;
   if (step === 0) {
     const fin = pub.final || [];
     return `<div class="pm-head">${I.chair()}<div><div class="eyebrow">閉会 ― 総合成績と${pub.cabinetNo ? `${daiNo(pub.cabinetNo)}の` : ''}首班指名</div><div class="big">今夜の総理大臣は${esc(pname(pub, fin[0] && fin[0].id))}さん</div></div></div>
@@ -5331,7 +5339,9 @@ function vPhone(pub, priv) {
         ${d.moment ? `<div class="mo"><span class="k">今夜の分かれ目</span>${esc(d.moment)}とき</div>` : ''}
         <h3>強みと気をつけたい点</h3><p class="ds">${esc(d.strong)}<br>${esc(d.weak)}</p>
         <h3>相性</h3><p class="ds">相性のいいタイプは「${esc(d.match.name)}」、手ごわい相手は「${esc(d.rival.name)}」です。</p></div>`;
-      bar = `<div class="ph-bar ${isLeader ? 'even' : 'one'}"><button class="btn" data-act="types-open">タイプ一覧</button>${isLeader ? '<button class="btn main" data-act="again">もう一度</button>' : ''}</div>`;
+      bar = isLeader && pub.mode !== 'phone'
+        ? `<div class="ph-bar three"><button class="btn" data-act="types-open">タイプ一覧</button><button class="btn" data-act="again">もう一度</button><button class="btn main" data-act="diag-next">${diagLabel(pub)}</button></div>`
+        : `<div class="ph-bar ${isLeader ? 'even' : 'one'}"><button class="btn" data-act="types-open">タイプ一覧</button>${isLeader ? '<button class="btn main" data-act="again">もう一度</button>' : ''}</div>`;
       break;
     }
     default: { const r = phPlay(pub, priv, m); body = r.body; bar = r.bar; dock = r.dock || ''; }
@@ -5782,6 +5792,8 @@ function render() {
   prepDiagImage(real);
   if (real && real !== S.seen) { const prev = S.seen; S.seen = real; fxCheck(prev, real); setTimeout(() => reactShow(real), 0); }
   if (real && S.view !== 'entry') newsCheck(real);   // 速報は、この更新で並んだ演出のあとに出す
+  // 閉会後の発表が一人ぶん進んだら、テレビでドラムロールを鳴らす(スマホから進めた場合も)
+  if (real && S.view === 'tv') { const ds = real.phase === 'diag' ? real.diagStep || 0 : -1; if (S.diagSeen != null && ds !== S.diagSeen && ds >= 1 && ds <= real.players.length) SFX.play('drumroll'); S.diagSeen = ds; }
   soundButton();
   let ob = document.querySelector('.offline');
   if (S.offline && !ob) { ob = document.createElement('div'); ob.className = 'offline'; ob.textContent = '通信が切れています。つながると自動で続きから再開します。'; document.body.appendChild(ob); }
@@ -6140,9 +6152,9 @@ document.addEventListener('click', async ev => {
     case 'mark': send({ t: 'mark', key: S.choice }); S.choice = null; break;
     case 'vote': send({ t: 'vote', key: S.choice }); S.choice = null; break;
     case 'param': { const v = pr.key === 'fav' ? S.choice : parseInt(S.choice, 10); send({ t: 'param', v }); S.choice = null; break; }
-    case 'diag-next': S.diagStep = S.diagStep > S.pub.players.length ? 0 : S.diagStep + 1; if (S.diagStep >= 1 && S.diagStep <= S.pub.players.length) SFX.play('drumroll'); render(); break;
-    case 'again': S.diagStep = 0; send({ t: 'again' }); break;
-    case 'start': case 'cpu+': case 'cpu-': case 'next': case 'finish': S.diagStep = 0; send({ t: a }); break;
+    case 'diag-next': send({ t: 'diagNext' }); break;
+    case 'again': send({ t: 'again' }); break;
+    case 'start': case 'cpu+': case 'cpu-': case 'next': case 'finish': send({ t: a }); break;
   }
 });
 
