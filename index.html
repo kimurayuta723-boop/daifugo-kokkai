@@ -3644,36 +3644,63 @@ const BACK_BADGE = (() => {
 })();
 
 /* 法律(64×64) */
+/* 法律の線画(64×64)。描き方の決まり:
+   ・絵は 6〜58 の枠に収め、主役を一つ真ん中に置く
+   ・札はどれも同じ形(角丸2.5、縦横比 2:3、地は札の色)
+   ・金(g)は王冠・硬貨など「得」を表すもの、朱(a/as)は「動き・禁止」を表すもの。どちらも一つの絵に一か所まで
+   ・矢印の先は head() で描き、どの絵でも同じ大きさにそろえる */
+const f1 = n => +n.toFixed(1);
+function cardR(x, y, w, h, rot, cls) { const t = rot ? ` transform="rotate(${rot} ${f1(x + w / 2)} ${f1(y + h / 2)})"` : ''; return `<rect class="${cls || 'w'}" x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5"${t}/>`; }
+function head(x, y, deg, cls) { const L = 5, a1 = (deg + 180 - 38) * Math.PI / 180, a2 = (deg + 180 + 38) * Math.PI / 180; return `<path class="${cls || ''}" d="M${f1(x + L * Math.cos(a1))} ${f1(y + L * Math.sin(a1))}L${x} ${y}L${f1(x + L * Math.cos(a2))} ${f1(y + L * Math.sin(a2))}"/>`; }
+function crown(cx, by, w, cls) { const h = w * .62, x0 = cx - w / 2, x1 = cx + w / 2; return `<path class="${cls || 'g'}" d="M${f1(x0)} ${by}V${f1(by - h * .72)}L${f1(x0 + w * .26)} ${f1(by - h * .4)}L${cx} ${f1(by - h)}L${f1(x1 - w * .26)} ${f1(by - h * .4)}L${f1(x1)} ${f1(by - h * .72)}V${by}Z"/>`; }
+function arcPt(cx, cy, r, deg) { const a = deg * Math.PI / 180; return [f1(cx + r * Math.cos(a)), f1(cy + r * Math.sin(a))]; }
+// 円弧の矢印:中心(cx,cy)・半径rで、角度a0からa1へ(時計回りが正)。先端に矢じり
+function arcArrow(cx, cy, r, a0, a1, cls) {
+  const [x0, y0] = arcPt(cx, cy, r, a0), [x1, y1] = arcPt(cx, cy, r, a1), cw = a1 > a0;
+  const large = Math.abs(a1 - a0) > 180 ? 1 : 0;
+  return `<path class="${cls}" d="M${x0} ${y0}A${r} ${r} 0 ${large} ${cw ? 1 : 0} ${x1} ${y1}"/>` + head(x1, y1, a1 + (cw ? 90 : -90), cls);
+}
 const LAW = {
-  strong: `<path class="a" d="M22 15l3-8 4 5 3-7 3 7 4-5 3 8z"/><rect x="18" y="19" width="28" height="38" rx="3"/><path d="M26 30h12M26 38h12M26 46h7"/>`,
-  ban: `<rect x="10" y="8" width="44" height="30" rx="2"/><path d="M32 38v20M24 58h16"/><circle class="as" cx="32" cy="23" r="9"/><path class="as" d="M25.6 16.6l12.8 12.8"/>`,
-  tsure: `<rect x="6" y="16" width="20" height="30" rx="2.5" transform="rotate(-10 16 31)"/><rect x="38" y="16" width="20" height="30" rx="2.5" transform="rotate(10 48 31)"/><path class="as" d="M24 34c3-4 5-4 8 0s5 4 8 0"/><path d="M14 54h36"/>`,
-  fav: `<path class="a" d="M22 38l-6 20 8-4 4 7 4-14z"/><path class="a" d="M42 38l6 20-8-4-4 7-4-14z"/><circle cx="32" cy="26" r="16"/><path class="k" d="M32 35s-8-5-8-10c0-2.6 2-4.2 4-4.2 1.7 0 3.2 1 4 2.4.8-1.4 2.3-2.4 4-2.4 2 0 4 1.6 4 4.2 0 5-8 10-8 10z"/>`,
-  joker: `<path d="M8 20h48v34H8z"/><path d="M8 20l24 18 24-18"/><circle class="a" cx="32" cy="40" r="7"/><path d="M26 10l6 6 6-6M20 14l4 4M44 14l-4 4"/>`,
-  fate: `<rect x="20" y="16" width="24" height="36" rx="3"/><path class="a" d="M32 26l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/><path d="M12 10l4 4M52 10l-4 4M32 4v6M8 30h5M51 30h5"/>`,
-  mawashi: `<path d="M50 24a20 20 0 0 0-34-6"/><path d="M16 10v8h8"/><path d="M14 40a20 20 0 0 0 34 6"/><path d="M48 54v-8h-8"/><rect class="pp" x="25" y="22" width="14" height="20" rx="2"/>`,
-  gekokujo: `<path class="a" d="M38 10v40"/><path class="a" d="M38 10h18l-5 7 5 7H38z"/><path d="M10 52l4-14 6 6 5-9 5 9 6-6 3 14z" transform="rotate(14 22 46)"/><path d="M6 58h52"/>`,
-  agari: `<rect x="8" y="26" width="8" height="30" rx="1"/><path d="M4 56h16"/><rect x="14" y="22" width="44" height="8" rx="2"/><path class="as" d="M22 22l-5 8M32 22l-5 8M42 22l-5 8M52 22l-5 8"/><rect class="pp" x="40" y="36" width="12" height="17" rx="2"/>`,
-  double: `<circle class="w" cx="26" cy="34" r="15"/><circle class="g" cx="38" cy="28" r="15"/><path d="M33 22l10 12M43 22L33 34"/><path class="as" d="M14 52h36"/>`,
-  rev3: `<rect class="w" x="10" y="18" width="18" height="26" rx="2" transform="rotate(-14 19 31)"/><rect class="w" x="23" y="15" width="18" height="26" rx="2"/><rect class="w" x="36" y="18" width="18" height="26" rx="2" transform="rotate(14 45 31)"/><path d="M19 27v8M32 24v8M45 27v8"/><path class="as" d="M14 52c8 6 28 6 36 0M46 48l4 4-5 2"/>`,
-  // 上納法:札が王冠のほうへ上がっていく
-  jono: `<rect x="8" y="30" width="16" height="24" rx="2"/><rect class="w" x="18" y="34" width="16" height="22" rx="2"/><path class="as" d="M44 52V22M37 29l7-7 7 7"/><path class="a" d="M36 16l2.6-8 3.2 4.2L44 6l2.2 6.2L49.4 8l2.6 8z"/>`,
-  // 救貧法:傘の下に札一枚
-  kyuhin: `<path class="a" d="M8 30a24 22 0 0 1 48 0z"/><path d="M8 30q6-5 12 0 6-5 12 0 6-5 12 0 6-5 12 0"/><path d="M32 8v-3"/><rect class="w" x="24" y="36" width="16" height="22" rx="2"/>`,
-  // 大富豪減税:王冠と、下を向いた矢印の付いた硬貨
-  genzei: `<path class="a" d="M12 26l3-12 7 6 5-10 5 10 7-6 3 12z"/><path d="M12 30h30"/><circle class="w" cx="44" cy="46" r="11"/><path d="M44 40v11M39.5 47l4.5 4.5 4.5-4.5"/>`,
-  // 政権交代:王冠と札が入れ替わる矢印
-  seiken: `<path class="a" d="M8 24l3-10 5 4 4-8 4 8 5-4 3 10z"/><rect class="w" x="38" y="36" width="16" height="22" rx="2"/><path class="as" d="M36 14c10 0 16 6 16 16M48 26l4 5 4-5"/><path class="as" d="M28 56c-10 0-16-6-16-16M16 44l-4-5-4 5"/>`,
-  // 情報公開法:手札を見る目
-  koukai: `<rect class="w" x="12" y="28" width="16" height="24" rx="2" transform="rotate(-10 20 40)"/><rect class="w" x="24" y="26" width="16" height="24" rx="2"/><rect class="w" x="36" y="28" width="16" height="24" rx="2" transform="rotate(10 44 40)"/><path d="M10 14c8-9 36-9 44 0-8 9-36 9-44 0z"/><circle class="a" cx="32" cy="14" r="4.5"/>`,
-  // 逆転国会:議事堂を逆さにして回す
-  gyakuten: `<path d="M12 18h40M16 18v14M24 18v14M40 18v14M48 18v14M10 32h44L32 48z"/><path class="as" d="M54 46a22 22 0 0 1-36 8M20 50l-3 5 6 1"/>`,
-  // 解散総選挙:投票箱と、入れ替わる二本の矢印
-  kaisan: `<rect class="w" x="14" y="30" width="36" height="24" rx="2"/><path d="M23 30h18"/><rect class="w" x="26" y="12" width="12" height="16" rx="1.5"/><path class="as" d="M8 26a24 24 0 0 1 12-16M56 26a24 24 0 0 0-12-16"/><path class="as" d="M15 8l5 2-1 5M49 8l-5 2 1 5"/>`,
-  // 現状維持:水平につり合った天秤
-  genjo: `<path d="M32 10v42M20 54h24M12 20h40"/><circle class="a" cx="32" cy="10" r="3"/><path d="M12 20l-6 14M12 20l6 14M52 20l-6 14M52 20l6 14"/><path class="w" d="M4 34h16a8 5 0 0 1-16 0zM44 34h16a8 5 0 0 1-16 0z"/>`,
-  // 最低保障:手のひらの上の硬貨(床で受け止める)
-  hosho: `<circle class="a" cx="32" cy="22" r="10"/><path d="M28 22h8M32 18v8" stroke-width="1.6"/><path d="M8 40c6 0 10 4 16 4h12c3 0 3 4 0 4H26M8 52h28c6 0 12-4 20-12"/>`,
+  // ○最強法:王冠をいただいた札。中の山形は「強さが上がる」印
+  strong: crown(32, 19, 22) + cardR(21, 21, 22, 33) + `<path class="as" d="M26 42l6-6 6 6M26 49l6-6 6 6"/>`,
+  // ○禁止法:札の上に禁止の印
+  ban: cardR(23, 18, 18, 28) + `<circle class="as" cx="32" cy="32" r="19"/><path class="as" d="M18.6 45.4L45.4 18.6"/>`,
+  // 道連れ法:上がった札(左)に引かれて、隣の札が一枚落ちる
+  tsure: cardR(9, 13, 18, 27, -8) + `<path class="g" d="M14 24l3 3 6-6"/>` + cardR(36, 15, 18, 27, 16) + `<path class="as" d="M45 46v8"/>` + head(45, 54, 90, 'as') + `<path d="M27 24c4 3 6 3 9 1"/><path d="M34 57h22"/>`,
+  // ○優遇法:勲章(ひいきの印)
+  fav: `<path class="w" d="M25 36l-6 19 7-4 4 7 3-14z"/><path class="w" d="M39 36l6 19-7-4-4 7-3-14z"/><circle class="g" cx="32" cy="26" r="14"/><circle cx="32" cy="26" r="9.5"/><path class="a" d="M32 31.5c-4-3-6.2-5-6.2-7.6a3.1 3.1 0 0 1 6.2-.9 3.1 3.1 0 0 1 6.2.9c0 2.6-2.2 4.6-6.2 7.6z"/>`,
+  // ジョーカー封印法:封をした手紙
+  joker: `<rect class="w" x="9" y="18" width="46" height="31" rx="2.5"/><path d="M9 20l23 17 23-17M9 47l17-13M55 47L38 34"/><circle class="a" cx="32" cy="37" r="6.5"/><path d="M29.5 37h5M32 34.5v5" stroke-width="1"/>`,
+  // 当たり札法:光る札
+  fate: cardR(21, 17, 22, 33) + `<path class="g" d="M32 25.5l2.3 4.7 5.2.8-3.7 3.6.9 5.1-4.7-2.4-4.7 2.4.9-5.1-3.7-3.6 5.2-.8z"/><path d="M32 6v5M14.5 12.5l3.5 3.5M49.5 12.5L46 16M9 30h6M55 30h-6"/>`,
+  // 手札回し法:札をぐるりと回す
+  mawashi: cardR(25, 21, 14, 21) + arcArrow(32, 31.5, 21, -20, -155, 'as') + arcArrow(32, 31.5, 21, 160, 25, 'as'),
+  // 下剋上法:いちばん下の段から矢印が駆け上がり、上の王冠が落ちる
+  gekokujo: `<path class="w" d="M7 56V30h15v9h14v8h21v9z"/>` + `<g transform="rotate(-24 15 22)">${crown(15, 26, 15)}</g>` + `<path class="as" d="M48 43C48 26 40 14 29 12"/>` + head(29, 12, 190, 'as'),
+  // 上がり阻止法:遮断機が下りて、最後の一枚の前をふさぐ
+  agari: cardR(40, 29, 15, 23) + `<path d="M11 56V22M5 56h13"/><circle class="g" cx="11" cy="22" r="3.5"/><rect class="w" x="14" y="27" width="34" height="7" rx="3.5"/><path class="as" d="M22 27l-4 7M30 27l-4 7M38 27l-4 7M46 27l-4 7"/>`,
+  // 倍点法:硬貨が二枚に増える
+  double: `<circle class="w" cx="25" cy="36" r="15"/><circle cx="25" cy="36" r="10"/><circle class="g" cx="39" cy="28" r="15"/><circle cx="39" cy="28" r="10"/><path d="M35 28h8M39 24v8"/>`,
+  // 三枚革命法:三枚の札と、ひっくり返る矢印
+  rev3: cardR(14, 12, 17, 26, -16) + cardR(23.5, 9, 17, 26) + cardR(33, 12, 17, 26, 16) + arcArrow(32, 38, 20, 160, 20, 'as'),
+  // 上納法:三枚の札が王冠へ上がる
+  jono: cardR(8, 34, 15, 22) + cardR(13, 31, 15, 22) + cardR(18, 28, 15, 22) + crown(46, 22, 18) + `<path class="as" d="M36 44c9 0 11-7 11-16"/>` + head(47, 28, -90, 'as'),
+  // 救貧法:傘が一枚の札を雨から守る
+  kyuhin: `<path class="g" d="M9 31A23 21 0 0 1 55 31Q49.3 27 43.5 31Q37.8 27 32 31Q26.3 27 20.5 31Q14.8 27 9 31Z"/><path d="M32 10V6M32 31v19a4.5 4.5 0 0 0 9 0"/>` + cardR(13, 36, 13, 19),
+  // 大富豪減税法:王冠と、積み上がる硬貨
+  genzei: crown(32, 28, 32) + `<path class="g" d="M20 40v10a12 4 0 0 0 24 0V40"/><ellipse class="g" cx="32" cy="40" rx="12" ry="4"/><path d="M20 45a12 4 0 0 0 24 0"/>`,
+  // 最低保障法:差し出した手の上の硬貨
+  hosho: `<circle class="g" cx="34" cy="23" r="11"/><circle cx="34" cy="23" r="7"/><path d="M31 23h6M34 20v6"/><path class="w" d="M6 44h11c4 0 7-3 12-3h10a3.5 3.5 0 0 1 0 7H29h12c5 0 10-4 15-10v8c-5 6-11 9-17 9H17l-11 0z"/>`,
+  // 政権交代法:王冠と札が入れ替わる
+  seiken: crown(20, 25, 22) + cardR(38, 31, 16, 24) + `<path class="as" d="M28 11c11-2 18 4 19 15"/>` + head(47, 26, 85, 'as') + `<path class="as" d="M36 53c-11 2-18-4-19-15"/>` + head(17, 38, -95, 'as'),
+  // 情報公開法:大きな目が手札を見る
+  koukai: `<path class="w" d="M8 21Q32 2 56 21Q32 40 8 21Z"/><circle class="g" cx="32" cy="21" r="7"/><circle class="k" cx="32" cy="21" r="2.6"/>` + cardR(15, 33, 14, 21, -14) + cardR(25, 32, 14, 21) + cardR(35, 33, 14, 21, 14),
+  // 解散総選挙法:札を集めて切り直す箱
+  kaisan: `<rect class="w" x="14" y="36" width="36" height="20" rx="2"/><path d="M25 36h14" stroke-width="3"/><path d="M14 44h36"/>` + cardR(26, 12, 12, 18) + arcArrow(32, 30, 23, 200, 255, 'as') + arcArrow(32, 30, 23, -20, -75, 'as'),
+  // 現状維持法:釣り合った天秤
+  genjo: `<path d="M32 13v39M22 55h20M11 20h42M11 20l-6 13M11 20l6 13M53 20l-6 13M53 20l6 13"/><circle class="g" cx="32" cy="11" r="3.5"/><path class="g" d="M4 33h14a7 5 0 0 1-14 0zM46 33h14a7 5 0 0 1-14 0z"/>`,
+  // 逆転開会法:逆さの王冠を描いた札と、ひっくり返る矢印
+  gyakuten: cardR(21, 15, 22, 34) + `<g transform="rotate(180 32 32)">${crown(32, 37, 16)}</g>` + arcArrow(32, 32, 25, -60, 10, 'as') + arcArrow(32, 32, 25, 120, 190, 'as'),
 };
 /* 法律は金の縁の紋章に収める */
 function beads(cx, cy, r, n, rr, cls) { let h = ''; for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; h += `<circle class="pp ${cls || ''}" cx="${(cx + r * Math.cos(a)).toFixed(2)}" cy="${(cy + r * Math.sin(a)).toFixed(2)}" r="${rr}" stroke="none"/>`; } return h; }
@@ -3745,10 +3772,13 @@ const EMBLEM = {
   // 天邪鬼な風来坊:風車
   DRIS: `<path d="M60 54l7 36"/><path class="g" d="M60 52V26c12 0 16 14 0 26z"/><path class="a" d="M60 52h26c0 12-14 16-26 0z"/><path class="w" d="M60 52v26c-12 0-16-14 0-26z"/><path class="g" d="M60 52H34c0-12 14-16 26 0z"/><circle class="k" cx="60" cy="52" r="3"/><path d="M88 28c3 2 5 5 6 8M26 76c-3-2-5-5-6-8"/>`,
 };
+/* 紋章の中の絵は、月桂樹や星にかからない円の中に収まるよう、絵ごとに位置と大きさを合わせる(絵の外枠から計算した値) */
+const EMBLEM_FIT = {"APCG":[-4.0,4.0,1.066],"APCS":[-5.2,3.7,1.087],"APIG":[-1.9,3.7,0.988],"APIS":[6.2,3.8,0.996],"ARCG":[3.1,7.9,0.948],"ARCS":[-7.2,4.2,1.117],"ARIG":[9.5,16.2,0.842],"ARIS":[3.0,14.1,0.95],"DPCG":[11.2,18.3,0.814],"DPCS":[-0.9,10.1,0.998],"DPIG":[6.4,12.1,0.893],"DPIS":[-4.4,1.7,1.039],"DRCG":[9.3,16.6,0.845],"DRCS":[-2.9,4.3,1.048],"DRIG":[8.8,9.8,0.853],"DRIS":[9.5,12.6,0.886]};
 function type(code) {
   if (code === 'rebel') return sv('0 0 120 120', CORE.AR, 'type-ic');
   if (!code || code.length !== 4) return '';
-  const body = EMBLEM[code] || `<g transform="translate(-3 -5) scale(1.05)">${CORE[code.slice(0, 2)] || ''}</g>`;
+  const ft = EMBLEM_FIT[code];
+  const body = EMBLEM[code] ? (ft ? `<g transform="translate(${ft[0]} ${ft[1]}) scale(${ft[2]})">${EMBLEM[code]}</g>` : EMBLEM[code]) : `<g transform="translate(-3 -5) scale(1.05)">${CORE[code.slice(0, 2)] || ''}</g>`;
   const ring = `<circle class="g" cx="60" cy="60" r="58"/>${beads(60, 60, 54.5, 36, 1.3)}<circle class="pp" cx="60" cy="60" r="51"/>`;
   const star = `<path class="g" d="M60 4.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>`;
   return sv('0 0 120 120', ring + (code[3] === 'G' ? laurel() : '') + body + (code[3] === 'S' ? star : ''), 'type-ic');
@@ -3801,7 +3831,7 @@ function seal(ch) { return `<svg class="seal" viewBox="0 0 40 40" aria-hidden="t
 /* 木槌 */
 function gavel() { return sv('0 0 64 64', `<rect x="14" y="10" width="26" height="14" rx="3" transform="rotate(-35 27 17)"/><path d="M32 26l22 22"/><path d="M6 56h30"/><rect class="pp" x="10" y="50" width="22" height="6" rx="1.5"/>`, 'gavel'); }
 
-root.Illus = { suit, portrait, jester, back, law, lawPlain, medal, rank, type, typeArt, chair, art, flag, hall, mic, laurel, seal, gavel, DEFS, SUIT_PATH };
+root.Illus = { EMBLEM, suit, portrait, jester, back, law, lawPlain, medal, rank, type, typeArt, chair, art, flag, hall, mic, laurel, seal, gavel, DEFS, SUIT_PATH };
 })(this);
 
 </script>
@@ -4845,7 +4875,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button>${histLoad().length ? '<button class="link" data-act="hist-open">歴代内閣</button>' : ''}</div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード：同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1207-0904</p>
+    <p class="ver">版 1207-1238</p>
   </div>`;
 }
 
