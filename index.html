@@ -1334,6 +1334,25 @@ p,.sub,.small{text-wrap:pretty}
 .stallbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:85;display:flex;align-items:center;gap:14px;max-width:calc(100% - 24px);padding:10px 12px 10px 18px;background:var(--doc);color:#1f1a15;border:1px solid var(--shu);border-radius:999px;font-size:15px;line-height:1.5}
 .stallbar .btn{flex:none;min-height:40px;padding:0 16px;font-size:14px;color:#1f1a15;border-color:#1f1a15}
 @media (max-width:600px){.stallbar{flex-direction:column;gap:6px;border-radius:14px;padding:10px 14px;text-align:center;font-size:13px;bottom:calc(env(safe-area-inset-bottom) + 92px)}}
+/* ---- 見やすさ・押しやすさの点検(WCAG 2.1 AA)で直した所 ---- */
+/* 待機画面のURL:控えめにしつつ、読める濃さ(コントラスト4.5以上)に */
+.url{opacity:.85}
+/* 採決で選ばれなかった法案:薄くしすぎず、議案番号や投票者が読めるように */
+.bill.out{opacity:.78;filter:grayscale(.5)}
+/* スマホの可決の判:暗い背景に透けて朱が沈まないよう、地を不透明に */
+.ph .enacted .stamp,.panel.enacted .stamp{background:var(--doc)}
+/* スマホ上部の小さなボタンとルール早見:見た目は変えず、押せる範囲を44px角まで広げる */
+.iconbtn,.cheat-open{position:relative}
+.iconbtn::after,.cheat-open::after{content:"";position:absolute;inset:-9px -4px}
+/* キーボードやリモコンで操作するときに、いまどこにいるかが分かる枠 */
+:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}
+.bill.out{opacity:.92;filter:grayscale(.75)}
+/* 一覧の型の漢字(攻・守など):少し明るい金にして、暗い地でも読める濃さに */
+.dl-code{color:var(--gold2)}
+/* テレビの席の「〇〇法 適用」:今の番の席(生成り色)の上では金が見えないので朱に */
+.tv-p.seat.turn .lhs{color:var(--shu)}
+/* 生成り色の上の小さな朱文字(型のカードの角、重要法案、適用の判):朱を少しだけ濃くして読める濃さに */
+.type-card .tc-ix,.opt .mk,.law .hitmark{color:color-mix(in srgb,var(--shu) 82%,#000);border-color:color-mix(in srgb,var(--shu) 82%,#000)}
 
 </style>
 <script>
@@ -4826,7 +4845,7 @@ function vEntry() {
     </div>
     <div class="links"><button class="link" data-act="lawbook-open">法律の一覧</button><button class="link" data-act="types-open">診断の16タイプ</button>${histLoad().length ? '<button class="link" data-act="hist-open">歴代内閣</button>' : ''}</div>
     <p class="note">テレビには場、スマホには手札が出ます。<br>議場を開いた画面は、最後まで閉じないでください。${LOCAL ? '<br>試用モード：同じブラウザのタブ同士でだけつながります。' : ''}</p>
-    <p class="ver">版 1206-1503</p>
+    <p class="ver">版 1207-0904</p>
   </div>`;
 }
 
